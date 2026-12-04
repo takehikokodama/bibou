@@ -1,0 +1,10 @@
+# 実データを誤ってコミットしないため（テスト用のサンプルは除く）
+*.jsonl
+!examples/*.jsonl
+!**/testdata/**
+*.bak
+*.broken
+
+# ビルド成果物
+/bibou
+/dist/
