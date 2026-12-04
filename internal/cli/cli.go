@@ -86,13 +86,30 @@ func (c *ctx) fail(err error) int {
 	case store.IsIO(err):
 		code = exitIO
 	}
+	// import の不正な行は、行ごとの理由も出す
+	type lineJSON struct {
+		Line  int    `json:"line"`
+		Error string `json:"error"`
+	}
+	var lines []lineJSON
+	var ie *app.ImportError
+	if errors.As(err, &ie) {
+		for _, le := range ie.Lines {
+			lines = append(lines, lineJSON{le.Line, le.Msg})
+		}
+	}
+
 	if c.json {
 		b, _ := model.Encode(struct {
-			Error string `json:"error"`
-		}{err.Error()})
+			Error string     `json:"error"`
+			Lines []lineJSON `json:"lines,omitempty"`
+		}{err.Error(), lines})
 		fmt.Fprintf(c.stderr, "%s\n", b)
-	} else {
-		fmt.Fprintf(c.stderr, "bibou: %s\n", err)
+		return code
+	}
+	fmt.Fprintf(c.stderr, "bibou: %s\n", err)
+	for _, l := range lines {
+		fmt.Fprintf(c.stderr, "  %d行目: %s\n", l.Line, l.Error)
 	}
 	return code
 }

@@ -39,7 +39,8 @@ func inputf(format string, args ...any) error {
 // IsInput は err が入力の誤りかを返す。
 func IsInput(err error) bool {
 	var e *InputError
-	return errors.As(err, &e)
+	var ie *ImportError
+	return errors.As(err, &e) || errors.As(err, &ie)
 }
 
 // Result は項目を変更する操作の結果。

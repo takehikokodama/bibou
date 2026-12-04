@@ -236,7 +236,28 @@ func cmdLabel(c *ctx, args []string) error {
 }
 
 func cmdImport(c *ctx, args []string) error {
-	return usagef("import はまだ実装されていません")
+	fs := newFlags("import")
+	dryRun := fs.Bool("dry-run", false, "書き込まずに、作成される予定の項目を表示する")
+	rest, help, err := c.parse(fs, args)
+	if help || err != nil {
+		return err
+	}
+	if len(rest) > 0 {
+		return usagef("引数が多すぎます: %s（入力は標準入力から渡してください）", strings.Join(rest, " "))
+	}
+	r, err := c.app.Import(c.stdin, *dryRun)
+	if err != nil {
+		return err
+	}
+	if err := c.printList(r.Items, false); err != nil || c.json {
+		return err
+	}
+	if *dryRun {
+		fmt.Fprintf(c.stdout, "%d件を取り込む予定です（--dry-run のため書き込んでいません）\n", len(r.Items))
+	} else {
+		fmt.Fprintf(c.stdout, "%d件を取り込みました\n", len(r.Items))
+	}
+	return nil
 }
 
 // ---- tag ----

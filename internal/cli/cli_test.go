@@ -638,3 +638,93 @@ func TestDoesNotTouchHome(t *testing.T) {
 		t.Errorf("HOME に書き込んだ: %v", entries)
 	}
 }
+
+const importInput = `{"title":"見積もりを送る","tags":["meeting"],"priority":1,"due":"2026-12-10","source":"notes/mtg/1204.md"}
+{"title":"資料を探す","id":99}
+`
+
+func TestImport(t *testing.T) {
+	e := newEnv(t)
+	e.mustRun("tag", "create", "meeting", "--prefix", "{date} ")
+	r := e.runIn(importInput, "import")
+	if r.code != 0 {
+		t.Fatalf("code=%d stderr=%s", r.code, r.stderr)
+	}
+	want := "" +
+		"  ID  P  ★  タイトル        タグ     期限\n" +
+		"   1  1     見積もりを送る  meeting  2026-12-10\n" +
+		"   2  -     資料を探す\n" +
+		"2件を取り込みました\n"
+	if r.stdout != want {
+		t.Errorf("got\n%s\nwant\n%s", r.stdout, want)
+	}
+	// 接頭辞は付かない
+	if m := parseObject(t, e.mustRun("show", "1", "--json")); m["title"] != "見積もりを送る" || m["source"] != "notes/mtg/1204.md" {
+		t.Errorf("got %v", m)
+	}
+}
+
+func TestImportJSON(t *testing.T) {
+	e := newEnv(t)
+	e.mustRun("tag", "create", "meeting")
+	r := e.runIn(importInput, "import", "--json")
+	lines := parseLines(t, r.stdout)
+	if r.code != 0 || len(lines) != 2 || lines[0]["id"] != 1.0 || lines[1]["id"] != 2.0 {
+		t.Errorf("got %+v", r)
+	}
+}
+
+func TestImportDryRun(t *testing.T) {
+	e := newEnv(t)
+	e.mustRun("tag", "create", "meeting")
+	r := e.runIn(importInput, "import", "--dry-run")
+	if r.code != 0 || !strings.HasSuffix(r.stdout, "2件を取り込む予定です（--dry-run のため書き込んでいません）\n") ||
+		!strings.Contains(r.stdout, "見積もりを送る") {
+		t.Errorf("got %+v", r)
+	}
+	if e.itemsFile() != "" {
+		t.Error("--dry-run なのに書き込まれた")
+	}
+	r = e.runIn(importInput, "import", "--dry-run", "--json")
+	if lines := parseLines(t, r.stdout); r.code != 0 || len(lines) != 2 {
+		t.Errorf("got %+v", r)
+	}
+	if e.itemsFile() != "" {
+		t.Error("--dry-run なのに書き込まれた")
+	}
+}
+
+func TestImportErrors(t *testing.T) {
+	e := newEnv(t)
+	e.mustRun("tag", "create", "meeting")
+	in := `{"title":"ok"}
+{"title":"x","tags":["meetng"]}
+{"title":"x","due":"today"}
+`
+	r := e.runIn(in, "import")
+	want := "" +
+		"bibou: 2行が不正なため取り込みませんでした\n" +
+		"  2行目: 未登録のタグです: meetng（候補: meeting）\n" +
+		"  3行目: 期限は YYYY-MM-DD の形式で指定してください: \"today\"\n"
+	if r.code != 1 || r.stderr != want || r.stdout != "" {
+		t.Errorf("code=%d\nstderr=\n%s\nwant\n%s", r.code, r.stderr, want)
+	}
+
+	r = e.runIn(in, "import", "--json")
+	wantJSON := `{"error":"2行が不正なため取り込みませんでした","lines":[{"line":2,"error":"未登録のタグです: meetng（候補: meeting）"},{"line":3,"error":"期限は YYYY-MM-DD の形式で指定してください: \"today\""}]}` + "\n"
+	if r.code != 1 || r.stderr != wantJSON {
+		t.Errorf("code=%d\nstderr=%s\nwant  =%s", r.code, r.stderr, wantJSON)
+	}
+	if e.itemsFile() != "" {
+		t.Error("不正な行があるのに書き込まれた")
+	}
+
+	wantCode(t, e.runIn("", "import", "extra"), 1, "extra")
+}
+
+func TestImportEmpty(t *testing.T) {
+	e := newEnv(t)
+	if out := e.mustRun("import"); out != "0件を取り込みました\n" {
+		t.Errorf("got %q", out)
+	}
+}
