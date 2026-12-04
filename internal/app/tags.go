@@ -111,18 +111,24 @@ func (a *App) TagEdit(name string, p TagParams) (*model.Tag, error) {
 	return tg, nil
 }
 
-// TagRemove はタグの登録を消す。削除済みを含め、使っている項目があれば消せない。
-func (a *App) TagRemove(name string) error {
-	return a.update(func(db *store.DB) error {
+// TagRemove はタグの登録を消し、消したタグを返す。削除済みを含め、使っている項目があれば消せない。
+func (a *App) TagRemove(name string) (*model.Tag, error) {
+	var removed *model.Tag
+	err := a.update(func(db *store.DB) error {
 		if err := checkTags(db, []string{name}); err != nil {
 			return err
 		}
 		if n := countUsage(db, name); n > 0 {
 			return inputf("タグ %s は %d 件の項目で使われているため消せません（削除済みの項目を含む）", name, n)
 		}
+		removed = findTag(db, name)
 		db.Tags = slices.DeleteFunc(db.Tags, func(tg *model.Tag) bool { return tg.Name == name })
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return removed, nil
 }
 
 func countUsage(db *store.DB, name string) int {

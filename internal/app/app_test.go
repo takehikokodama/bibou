@@ -619,13 +619,17 @@ func TestTagRemove(t *testing.T) {
 	e.Remove(1)
 
 	// 削除済みの項目が使っていても消せない
-	err := e.TagRemove("work")
+	_, err := e.TagRemove("work")
 	wantInputError(t, err, "work")
-	err = e.TagRemove("nope")
+	_, err = e.TagRemove("nope")
 	wantInputError(t, err, "nope")
 
-	if err := e.TagRemove("old"); err != nil {
+	removed, err := e.TagRemove("old")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if removed.Name != "old" {
+		t.Errorf("消したタグを返すこと: %+v", removed)
 	}
 	usages, _ := e.Tags()
 	if len(usages) != 1 || usages[0].Tag.Name != "work" {
