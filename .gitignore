@@ -8,3 +8,5 @@
 # ビルド成果物
 /bibou
 /dist/
+*.test
+*.out

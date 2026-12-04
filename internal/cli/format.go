@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -21,18 +22,43 @@ var width = func() *runewidth.Condition {
 
 const maxTitleWidth = 40
 
+// strWidth は表示幅を返す。ASCII だけの文字列は長さがそのまま幅になるので、計算を省く。
+func strWidth(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return width.StringWidth(s)
+		}
+	}
+	return len(s)
+}
+
 func padRight(s string, w int) string {
-	if d := w - width.StringWidth(s); d > 0 {
+	if d := w - strWidth(s); d > 0 {
 		return s + strings.Repeat(" ", d)
 	}
 	return s
 }
 
 func padLeft(s string, w int) string {
-	if d := w - width.StringWidth(s); d > 0 {
+	if d := w - strWidth(s); d > 0 {
 		return strings.Repeat(" ", d) + s
 	}
 	return s
+}
+
+// cell は表の1マス。幅を一度だけ計算して持っておく。
+type cell struct {
+	s string
+	w int
+}
+
+func newCell(s string) cell { return cell{s, strWidth(s)} }
+
+func appendPad(b []byte, n int) []byte {
+	for ; n > 0; n-- {
+		b = append(b, ' ')
+	}
+	return b
 }
 
 func overdue(it *model.Item, today string) bool {
@@ -48,11 +74,15 @@ func overdue(it *model.Item, today string) bool {
 // 先頭の印は、完了が ✓、削除済みが ×。期限切れ（未完了のもの）は期限の後ろに ! を付ける。
 func formatTable(items []*model.Item, now time.Time) string {
 	today := now.Format("2006-01-02")
-	type row struct{ mark, id, pri, star, title, tags, due string }
-	rows := make([]row, len(items))
-	idW, titleW, tagsW := width.StringWidth("ID"), width.StringWidth("タイトル"), width.StringWidth("タグ")
-	for i, it := range items {
-		r := row{mark: " ", id: strconv.FormatInt(it.ID, 10), pri: "-", star: " "}
+	type row struct {
+		mark, pri, star, due string
+		id, title, tags      cell
+	}
+	rows := make([]row, 0, len(items)+1)
+	rows = append(rows, row{mark: " ", id: newCell("ID"), pri: "P", star: "★", title: newCell("タイトル"), tags: newCell("タグ"), due: "期限"})
+	idW, titleW, tagsW := rows[0].id.w, rows[0].title.w, rows[0].tags.w
+	for _, it := range items {
+		r := row{mark: " ", id: newCell(strconv.FormatInt(it.ID, 10)), pri: "-", star: " "}
 		switch {
 		case it.Deleted():
 			r.mark = "×"
@@ -65,33 +95,42 @@ func formatTable(items []*model.Item, now time.Time) string {
 		if it.Star {
 			r.star = "★"
 		}
-		r.title = it.Title
-		if width.StringWidth(r.title) > maxTitleWidth {
-			r.title = width.Truncate(r.title, maxTitleWidth, "…")
+		r.title = newCell(it.Title)
+		if r.title.w > maxTitleWidth {
+			r.title = newCell(width.Truncate(it.Title, maxTitleWidth, "…"))
 		}
-		r.tags = strings.Join(it.Tags, ",")
+		r.tags = newCell(strings.Join(it.Tags, ","))
 		r.due = it.Due
 		if overdue(it, today) {
 			r.due += " !"
 		}
-		idW = max(idW, width.StringWidth(r.id))
-		titleW = max(titleW, width.StringWidth(r.title))
-		tagsW = max(tagsW, width.StringWidth(r.tags))
-		rows[i] = r
+		idW = max(idW, r.id.w)
+		titleW = max(titleW, r.title.w)
+		tagsW = max(tagsW, r.tags.w)
+		rows = append(rows, r)
 	}
 
-	var b strings.Builder
-	line := func(r row) {
-		s := r.mark + " " + padLeft(r.id, idW) + "  " + r.pri + "  " + r.star + "  " +
-			padRight(r.title, titleW) + "  " + padRight(r.tags, tagsW) + "  " + r.due
-		b.WriteString(strings.TrimRight(s, " "))
-		b.WriteByte('\n')
-	}
-	line(row{mark: " ", id: "ID", pri: "P", star: "★", title: "タイトル", tags: "タグ", due: "期限"})
+	var out strings.Builder
+	var b []byte
 	for _, r := range rows {
-		line(r)
+		b = append(b[:0], r.mark...)
+		b = append(b, ' ')
+		b = appendPad(b, idW-r.id.w)
+		b = append(b, r.id.s...)
+		b = append(b, "  "...)
+		b = append(b, r.pri...)
+		b = append(b, "  "...)
+		b = append(b, r.star...)
+		b = append(b, "  "...)
+		b = append(b, r.title.s...)
+		b = appendPad(b, titleW-r.title.w+2)
+		b = append(b, r.tags.s...)
+		b = appendPad(b, tagsW-r.tags.w+2)
+		b = append(b, r.due...)
+		out.Write(bytes.TrimRight(b, " "))
+		out.WriteByte('\n')
 	}
-	return b.String()
+	return out.String()
 }
 
 var priorityNames = map[int]string{1: "1（高）", 2: "2（中）", 3: "3（低）"}

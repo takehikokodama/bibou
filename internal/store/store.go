@@ -13,7 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -72,6 +75,8 @@ type DB struct {
 	Warnings []Warning
 
 	items, tags fileState
+	// 読み込んだときの項目の並び。追加・削除・並べ替えの検出に使う。
+	loaded []*model.Item
 	// 壊れた行（items.jsonl の中と .broken）に含まれていた id の最大値。採番で再利用しないため。
 	maxBrokenID int64
 }
@@ -124,27 +129,18 @@ func (s *Store) path(name string) string { return filepath.Join(s.Dir, name) }
 func (s *Store) Load() (*DB, error) {
 	db := &DB{}
 	var err error
-	if db.items, err = s.readLines(ItemsFile, db, func(b []byte) error {
-		it := &model.Item{}
-		if err := it.UnmarshalJSON(b); err != nil {
-			return err
-		}
-		db.Items = append(db.Items, it)
-		return nil
+	if db.Items, db.items, err = loadFile(s, ItemsFile, db, func(it *model.Item, b []byte) error {
+		return it.DecodeLine(b) // data は読み込み後に書き換えないので、行をコピーせずに共有する
 	}); err != nil {
 		return nil, err
 	}
-	if db.tags, err = s.readLines(TagsFile, db, func(b []byte) error {
-		tg := &model.Tag{}
-		if err := tg.UnmarshalJSON(b); err != nil {
-			return err
-		}
-		db.Tags = append(db.Tags, tg)
-		return nil
+	if db.Tags, db.tags, err = loadFile(s, TagsFile, db, func(tg *model.Tag, b []byte) error {
+		return tg.UnmarshalJSON(b)
 	}); err != nil {
 		return nil, err
 	}
 
+	db.loaded = slices.Clone(db.Items)
 	for _, b := range db.items.broken {
 		db.noteBrokenIDs(b)
 	}
@@ -166,17 +162,27 @@ func (db *DB) noteBrokenIDs(b []byte) {
 	}
 }
 
-func (s *Store) readLines(name string, db *DB, parse func([]byte) error) (fileState, error) {
+// parallelThreshold 以上の行は、CPU の数だけ並列に解釈する。
+const parallelThreshold = 512
+
+// loadFile は name の各行を decode で解釈する。読めない行は飛ばし、警告と壊れた行として記録する。
+// 行が多いときは並列に解釈するが、結果の順番と警告の行番号はファイルの順のまま。
+func loadFile[T any](s *Store, name string, db *DB, decode func(v *T, b []byte) error) ([]*T, fileState, error) {
 	var st fileState
 	data, err := os.ReadFile(s.path(name))
 	if errors.Is(err, os.ErrNotExist) {
-		return st, nil
+		return nil, st, nil
 	}
 	if err != nil {
-		return st, ioErr("読み込み", err)
+		return nil, st, ioErr("読み込み", err)
 	}
 	st.exists = true
 
+	type line struct {
+		n int
+		b []byte
+	}
+	var lines []line
 	for n, rest := 1, data; len(rest) > 0; n++ {
 		var ln []byte
 		if i := bytes.IndexByte(rest, '\n'); i >= 0 {
@@ -184,15 +190,43 @@ func (s *Store) readLines(name string, db *DB, parse func([]byte) error) (fileSt
 		} else {
 			ln, rest = rest, nil
 		}
-		if len(bytes.TrimSpace(ln)) == 0 {
-			continue
-		}
-		if err := parse(ln); err != nil {
-			st.broken = append(st.broken, ln)
-			db.Warnings = append(db.Warnings, Warning{File: name, Line: n, Msg: err.Error()})
+		if len(bytes.TrimSpace(ln)) > 0 {
+			lines = append(lines, line{n, ln})
 		}
 	}
-	return st, nil
+
+	vals := make([]T, len(lines))
+	errs := make([]error, len(lines))
+	decodeRange := func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			errs[i] = decode(&vals[i], lines[i].b)
+		}
+	}
+	if workers := runtime.GOMAXPROCS(0); len(lines) >= parallelThreshold && workers > 1 {
+		var wg sync.WaitGroup
+		chunk := (len(lines) + workers - 1) / workers
+		for lo := 0; lo < len(lines); lo += chunk {
+			wg.Add(1)
+			go func(lo, hi int) {
+				defer wg.Done()
+				decodeRange(lo, hi)
+			}(lo, min(lo+chunk, len(lines)))
+		}
+		wg.Wait()
+	} else {
+		decodeRange(0, len(lines))
+	}
+
+	out := make([]*T, 0, len(lines))
+	for i, ln := range lines {
+		if errs[i] != nil {
+			st.broken = append(st.broken, ln.b)
+			db.Warnings = append(db.Warnings, Warning{File: name, Line: ln.n, Msg: errs[i].Error()})
+			continue
+		}
+		out = append(out, &vals[i])
+	}
+	return out, st, nil
 }
 
 // Update はロックを取って最新の内容を読み直し、fn で変更を加えて書き戻す。
@@ -212,25 +246,29 @@ func (s *Store) Update(fn func(*DB) error) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 変更の有無は、fn の前後で書き出した結果を比べて判定する。
-	// 元のファイルの行と比べると、省略された形で書かれた行があるだけで「変更あり」になるため。
-	itemsBefore, tagsBefore, err := encodeDB(db)
+	// 項目の変更の有無は、読み込んだときの値と比べて判定する（全件を書き出して比べると遅いため）。
+	// タグは件数が少ないので、fn の前後で書き出した結果を比べる。
+	tagsBefore, err := encodeLines(db.Tags)
 	if err != nil {
-		return nil, err
+		return nil, ioErr("書き出し", err)
 	}
 	if err := fn(db); err != nil {
 		return nil, err
 	}
-	items, tags, err := encodeDB(db)
+	tags, err := encodeLines(db.Tags)
 	if err != nil {
-		return nil, err
+		return nil, ioErr("書き出し", err)
 	}
 	if !bytes.Equal(tags, tagsBefore) {
 		if err := s.replace(TagsFile, tags, db.tags); err != nil {
 			return nil, err
 		}
 	}
-	if !bytes.Equal(items, itemsBefore) {
+	if itemsChanged(db) {
+		items, err := encodeItems(db.Items)
+		if err != nil {
+			return nil, ioErr("書き出し", err)
+		}
 		if err := s.replace(ItemsFile, items, db.items); err != nil {
 			return nil, err
 		}
@@ -238,14 +276,41 @@ func (s *Store) Update(fn func(*DB) error) (*DB, error) {
 	return db, nil
 }
 
-func encodeDB(db *DB) (items, tags []byte, err error) {
-	if items, err = encodeLines(db.Items); err != nil {
-		return nil, nil, ioErr("書き出し", err)
+// itemsChanged は読み込んだときから項目が追加・削除・並べ替え・変更されたかを返す。
+func itemsChanged(db *DB) bool {
+	if len(db.Items) != len(db.loaded) {
+		return true
 	}
-	if tags, err = encodeLines(db.Tags); err != nil {
-		return nil, nil, ioErr("書き出し", err)
+	for i, it := range db.Items {
+		if it != db.loaded[i] || it.Modified() {
+			return true
+		}
 	}
-	return items, tags, nil
+	return false
+}
+
+// encodeItems は項目を書き出す。変更のない項目は読み込んだときの行をそのまま使う。
+func encodeItems(items []*model.Item) ([]byte, error) {
+	lines := make([][]byte, len(items))
+	size := 0
+	for i, it := range items {
+		b := it.UnchangedLine()
+		if b == nil {
+			var err error
+			if b, err = model.Encode(it); err != nil {
+				return nil, err
+			}
+		}
+		lines[i] = b
+		size += len(b) + 1
+	}
+	// 大きさを先に求めて一度だけ確保する（伸ばしながら書くと、確保とコピーが繰り返されて遅い）
+	buf := make([]byte, 0, size)
+	for _, b := range lines {
+		buf = append(buf, b...)
+		buf = append(buf, '\n')
+	}
+	return buf, nil
 }
 
 func encodeLines[T any](vs []*T) ([]byte, error) {

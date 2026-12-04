@@ -147,3 +147,130 @@ func TestEncodeDoesNotEscapeHTML(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+func TestItemUnmarshalTolerant(t *testing.T) {
+	// 手で編集された行などでも、読めるものは読む（v1 の encoding/json と同じ振る舞い）
+	tests := []struct {
+		name, in, title string
+	}{
+		{"同じキーが2回あれば後のもの", `{"id":1,"title":"a","title":"b"}`, "b"},
+		{"不正なUTF-8は置き換える", "{\"id\":1,\"title\":\"a\xffb\"}", "a�b"},
+		{"キーの大文字小文字は区別する", `{"id":1,"title":"a","Title":"b"}`, "a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var it Item
+			if err := json.Unmarshal([]byte(tt.in), &it); err != nil {
+				t.Fatal(err)
+			}
+			if it.Title != tt.title {
+				t.Errorf("title = %q, want %q", it.Title, tt.title)
+			}
+		})
+	}
+}
+
+func TestEncodeEscapes(t *testing.T) {
+	it := &Item{ID: 1, Title: "\"\\\n\t<&>", Status: StatusOpen, Created: time.Date(2026, 12, 4, 21, 0, 0, 0, jst), Updated: time.Date(2026, 12, 4, 21, 0, 0, 0, jst)}
+	b, err := Encode(it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Item
+	if err := json.Unmarshal(b, &back); err != nil || back.Title != it.Title {
+		t.Errorf("往復できない: %s (%v)", b, err)
+	}
+	if !strings.Contains(string(b), `"title":"\"\\\n\t<&>"`) {
+		t.Errorf("got %s", b)
+	}
+}
+
+func TestModifiedAndRaw(t *testing.T) {
+	in := `{"id":3, "title":"x","tags":["a"],"created":"2026-12-04T21:00:00+09:00","updated":"2026-12-04T21:00:00+09:00"}`
+	load := func() *Item {
+		var it Item
+		if err := json.Unmarshal([]byte(in), &it); err != nil {
+			t.Fatal(err)
+		}
+		return &it
+	}
+	it := load()
+	if it.Modified() {
+		t.Error("読んだだけで変更ありになった")
+	}
+	// 変わっていなければ、読んだときの行をそのまま返す（書き戻しで元の行を保つ）
+	if got := string(it.UnchangedLine()); got != in {
+		t.Errorf("UnchangedLine = %q", got)
+	}
+
+	changes := map[string]func(*Item){
+		"id":       func(it *Item) { it.ID = 4 },
+		"title":    func(it *Item) { it.Title = "y" },
+		"body":     func(it *Item) { it.Body = "y" },
+		"tags追加":   func(it *Item) { it.Tags = append(it.Tags, "b") },
+		"tags置換":   func(it *Item) { it.Tags = []string{"b"} },
+		"priority": func(it *Item) { it.Priority = 2 },
+		"status":   func(it *Item) { it.Status = StatusDone },
+		"star":     func(it *Item) { it.Star = true },
+		"due":      func(it *Item) { it.Due = "2026-12-10" },
+		"created":  func(it *Item) { it.Created = it.Created.Add(time.Second) },
+		"updated":  func(it *Item) { it.Updated = it.Updated.Add(time.Second) },
+		"deleted":  func(it *Item) { now := time.Now(); it.DeletedAt = &now },
+		"source":   func(it *Item) { it.Source = "s" },
+	}
+	for name, change := range changes {
+		it := load()
+		change(it)
+		if !it.Modified() {
+			t.Errorf("%s を変えたのに変更なしになった", name)
+		}
+		if it.UnchangedLine() != nil {
+			t.Errorf("%s を変えたのに元の行を返した", name)
+		}
+	}
+
+	// 変えてから元の値に戻したら変更なし
+	it = load()
+	it.Title = "y"
+	it.Title = "x"
+	if it.Modified() {
+		t.Error("元の値に戻したのに変更ありになった")
+	}
+
+	// 新しく作った項目は変更あり
+	if !(&Item{ID: 1, Title: "new"}).Modified() || (&Item{ID: 1}).UnchangedLine() != nil {
+		t.Error("読み込んでいない項目は変更ありとみなす")
+	}
+
+	// 読んだあとに元のバイト列が書き換えられても影響しない
+	buf := []byte(in)
+	var it2 Item
+	if err := it2.UnmarshalJSON(buf); err != nil {
+		t.Fatal(err)
+	}
+	buf[0] = 'X'
+	if string(it2.UnchangedLine()) != in {
+		t.Error("元のバイト列を共有している")
+	}
+}
+
+func TestEncodeItemsLines(t *testing.T) {
+	// 並列に書き出しても、1件ずつ Encode して改行でつないだものと同じになる
+	created := time.Date(2026, 12, 4, 21, 0, 0, 0, jst)
+	for _, n := range []int{0, 1, 3, 2000} {
+		items := make([]*Item, n)
+		var want []byte
+		for i := range items {
+			items[i] = &Item{ID: int64(i + 1), Title: strings.Repeat("あ", i%7), Status: StatusOpen, Created: created, Updated: created}
+			b, _ := Encode(items[i])
+			want = append(append(want, b...), '\n')
+		}
+		got, err := EncodeItems(items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("n=%d: 並列に書き出した結果が違う", n)
+		}
+	}
+}

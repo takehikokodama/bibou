@@ -416,12 +416,12 @@ func (c *ctx) printOne(it *model.Item) error {
 
 func (c *ctx) printList(items []*model.Item, withCount bool) error {
 	if c.json {
-		for _, it := range items {
-			if err := c.writeJSON(it); err != nil {
-				return err
-			}
+		b, err := model.EncodeItems(items)
+		if err != nil {
+			return err
 		}
-		return nil
+		_, err = c.stdout.Write(b)
+		return err
 	}
 	if len(items) > 0 {
 		fmt.Fprint(c.stdout, formatTable(items, now()))

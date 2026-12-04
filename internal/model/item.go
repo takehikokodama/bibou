@@ -2,10 +2,13 @@ package model
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"sort"
+	"runtime"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -30,7 +33,11 @@ type Item struct {
 	Source    string
 
 	// 知らないフィールド。書き戻すときにそのまま残す。
-	extra map[string]json.RawMessage
+	extra map[string]jsontext.Value
+	// 読み込んだときの行と値。変更がなければ、書き戻すときにこの行をそのまま使う。
+	line   []byte
+	orig   itemSnapshot
+	loaded bool
 }
 
 // Deleted は削除の印が付いているかを返す。
@@ -43,40 +50,50 @@ type Tag struct {
 	Color       string
 	Prefix      string
 
-	extra map[string]json.RawMessage
+	extra map[string]jsontext.Value
 }
 
-// 書き出すときのフィールドの順番を決めるための型。
+// itemJSON は items.jsonl の1行の形。フィールドの順番が書き出す順番になる。
+// 知らないフィールドは Extra に入り、書き出すときは既知のフィールドの後にキーの名前順で並ぶ。
 type itemJSON struct {
-	ID        int64    `json:"id"`
-	Title     string   `json:"title"`
-	Body      string   `json:"body"`
-	Tags      []string `json:"tags"`
-	Priority  int      `json:"priority"`
-	Status    string   `json:"status"`
-	Star      bool     `json:"star"`
-	Due       *string  `json:"due"`
-	Created   string   `json:"created"`
-	Updated   string   `json:"updated"`
-	DeletedAt *string  `json:"deleted_at"`
-	Source    string   `json:"source"`
+	ID        int64                     `json:"id"`
+	Title     string                    `json:"title"`
+	Body      string                    `json:"body"`
+	Tags      []string                  `json:"tags"`
+	Priority  int                       `json:"priority"`
+	Status    *string                   `json:"status"`
+	Star      bool                      `json:"star"`
+	Due       *string                   `json:"due"`
+	Created   string                    `json:"created"`
+	Updated   string                    `json:"updated"`
+	DeletedAt *string                   `json:"deleted_at"`
+	Source    string                    `json:"source"`
+	Extra     map[string]jsontext.Value `json:",embed"`
 }
 
 type tagJSON struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Color       string `json:"color"`
-	Prefix      string `json:"prefix"`
+	Name        string                    `json:"name"`
+	Description string                    `json:"description"`
+	Color       string                    `json:"color"`
+	Prefix      string                    `json:"prefix"`
+	Extra       map[string]jsontext.Value `json:",embed"`
 }
+
+var (
+	// 読むとき：手で編集された行でも読めるものは読む（同じキーが2回あれば後のもの、不正な UTF-8 は U+FFFD）。
+	decodeOpts = jsonv2.JoinOptions(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	// 書くとき：知らないフィールドはキーの名前順。< > & はエスケープしない（v2 の既定）。
+	encodeOpts = jsonv2.JoinOptions(jsonv2.Deterministic(true), jsontext.AllowInvalidUTF8(true))
+)
 
 func formatTime(t time.Time) string { return t.Format(time.RFC3339) }
 
-// MarshalJSON は既知のフィールドを決まった順に、続けて知らないフィールドをキーの名前順に書く。
-func (it Item) MarshalJSON() ([]byte, error) {
-	j := itemJSON{
+func (it *Item) toJSON() *itemJSON {
+	j := &itemJSON{
 		ID: it.ID, Title: it.Title, Body: it.Body, Tags: it.Tags,
-		Priority: it.Priority, Status: it.Status, Star: it.Star,
+		Priority: it.Priority, Status: &it.Status, Star: it.Star,
 		Created: formatTime(it.Created), Updated: formatTime(it.Updated), Source: it.Source,
+		Extra: it.extra,
 	}
 	if j.Tags == nil {
 		j.Tags = []string{}
@@ -88,177 +105,186 @@ func (it Item) MarshalJSON() ([]byte, error) {
 		s := formatTime(*it.DeletedAt)
 		j.DeletedAt = &s
 	}
-	return marshalWithExtra(j, it.extra)
+	return j
 }
 
-func (tg Tag) MarshalJSON() ([]byte, error) {
-	j := tagJSON{Name: tg.Name, Description: tg.Description, Color: tg.Color, Prefix: tg.Prefix}
-	return marshalWithExtra(j, tg.extra)
+func (tg *Tag) toJSON() *tagJSON {
+	return &tagJSON{Name: tg.Name, Description: tg.Description, Color: tg.Color, Prefix: tg.Prefix, Extra: tg.extra}
 }
 
-func marshalWithExtra(v any, extra map[string]json.RawMessage) ([]byte, error) {
-	b, err := Encode(v)
-	if err != nil {
-		return nil, err
-	}
-	if len(extra) == 0 {
-		return b, nil
-	}
-	keys := make([]string, 0, len(extra))
-	for k := range extra {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	b = b[:len(b)-1] // 閉じ括弧を外す
-	for _, k := range keys {
-		kb, err := json.Marshal(k)
-		if err != nil {
-			return nil, err
-		}
-		var vb bytes.Buffer
-		if err := json.Compact(&vb, extra[k]); err != nil {
-			return nil, err
-		}
-		b = append(b, ',')
-		b = append(b, kb...)
-		b = append(b, ':')
-		b = append(b, vb.Bytes()...)
-	}
-	return append(b, '}'), nil
-}
+// MarshalJSON は encoding/json から使うためのもの。中身は Encode と同じ。
+func (it Item) MarshalJSON() ([]byte, error) { return Encode(&it) }
+
+func (tg Tag) MarshalJSON() ([]byte, error) { return Encode(&tg) }
 
 // UnmarshalJSON は既知のフィールドを読み、知らないフィールドは extra に残す。
 // ないフィールドは既定値（status は open）にする。
 func (it *Item) UnmarshalJSON(data []byte) error {
-	m, err := decodeObject(data)
-	if err != nil {
-		return err
-	}
-	*it = Item{Status: StatusOpen}
-	d := fieldDecoder{m: m}
-	d.get("id", &it.ID)
-	d.get("title", &it.Title)
-	d.get("body", &it.Body)
-	d.get("tags", &it.Tags)
-	d.get("priority", &it.Priority)
-	d.get("star", &it.Star)
-	d.get("source", &it.Source)
-	var status, due, created, updated, deletedAt *string
-	d.get("status", &status)
-	d.get("due", &due)
-	d.get("created", &created)
-	d.get("updated", &updated)
-	d.get("deleted_at", &deletedAt)
-	if d.err != nil {
-		return d.err
-	}
+	return it.DecodeLine(bytes.Clone(data))
+}
 
+// DecodeLine は UnmarshalJSON と同じだが、line をコピーせずに保持する。
+// 呼び出し側は、この後 line を書き換えてはいけない（ファイル全体を読んだバッファを共有して、コピーを省くため）。
+func (it *Item) DecodeLine(data []byte) error {
+	var j itemJSON
+	if err := jsonv2.Unmarshal(data, &j, decodeOpts); err != nil {
+		return decodeError(err)
+	}
+	*it = Item{
+		ID: j.ID, Title: j.Title, Body: j.Body, Tags: j.Tags, Priority: j.Priority,
+		Status: StatusOpen, Star: j.Star, Source: j.Source, extra: j.Extra,
+	}
 	if it.ID <= 0 {
 		return errors.New("id がないか、正の整数ではありません")
 	}
-	if status != nil && *status != "" {
-		if *status != StatusOpen && *status != StatusDone {
-			return fmt.Errorf("status が不正です: %q", *status)
+	if j.Status != nil && *j.Status != "" {
+		if *j.Status != StatusOpen && *j.Status != StatusDone {
+			return fmt.Errorf("status が不正です: %q", *j.Status)
 		}
-		it.Status = *status
+		it.Status = *j.Status
 	}
-	if due != nil {
-		it.Due = *due
+	if j.Due != nil {
+		it.Due = *j.Due
 	}
-	if it.Created, err = parseTime("created", created); err != nil {
+	var err error
+	if it.Created, err = parseTime("created", j.Created); err != nil {
 		return err
 	}
-	if it.Updated, err = parseTime("updated", updated); err != nil {
+	if it.Updated, err = parseTime("updated", j.Updated); err != nil {
 		return err
 	}
-	if deletedAt != nil {
-		t, err := parseTime("deleted_at", deletedAt)
+	if j.DeletedAt != nil {
+		t, err := parseTime("deleted_at", *j.DeletedAt)
 		if err != nil {
 			return err
 		}
 		it.DeletedAt = &t
 	}
-	it.extra = d.rest()
+	it.line = data
+	it.orig, it.loaded = it.takeSnapshot(), true
 	return nil
 }
 
 func (tg *Tag) UnmarshalJSON(data []byte) error {
-	m, err := decodeObject(data)
-	if err != nil {
-		return err
+	var j tagJSON
+	if err := jsonv2.Unmarshal(data, &j, decodeOpts); err != nil {
+		return decodeError(err)
 	}
-	*tg = Tag{}
-	d := fieldDecoder{m: m}
-	d.get("name", &tg.Name)
-	d.get("description", &tg.Description)
-	d.get("color", &tg.Color)
-	d.get("prefix", &tg.Prefix)
-	if d.err != nil {
-		return d.err
-	}
+	*tg = Tag{Name: j.Name, Description: j.Description, Color: j.Color, Prefix: j.Prefix, extra: j.Extra}
 	if !ValidTagName(tg.Name) {
 		return fmt.Errorf("タグ名が不正です: %q", tg.Name)
 	}
-	tg.extra = d.rest()
 	return nil
 }
 
-func decodeObject(data []byte) (map[string]json.RawMessage, error) {
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, err
+func decodeError(err error) error {
+	var se *jsonv2.SemanticError
+	if errors.As(err, &se) && se.JSONPointer != "" {
+		return fmt.Errorf("%s が不正です: %v", se.JSONPointer.LastToken(), err)
 	}
-	if m == nil {
-		return nil, errors.New("JSONオブジェクトではありません")
-	}
-	return m, nil
+	return fmt.Errorf("JSONとして読めません: %v", err)
 }
 
-// fieldDecoder は既知のフィールドを1つずつ取り出し、残りを知らないフィールドとして返す。
-type fieldDecoder struct {
-	m   map[string]json.RawMessage
-	err error
-}
-
-func (d *fieldDecoder) get(key string, dst any) {
-	raw, ok := d.m[key]
-	if !ok {
-		return
-	}
-	delete(d.m, key)
-	if d.err != nil {
-		return
-	}
-	if err := json.Unmarshal(raw, dst); err != nil {
-		d.err = fmt.Errorf("%s が不正です: %w", key, err)
-	}
-}
-
-func (d *fieldDecoder) rest() map[string]json.RawMessage {
-	if len(d.m) == 0 {
-		return nil
-	}
-	return d.m
-}
-
-func parseTime(key string, s *string) (time.Time, error) {
-	if s == nil || *s == "" {
+func parseTime(key, s string) (time.Time, error) {
+	if s == "" {
 		return time.Time{}, nil
 	}
-	t, err := time.Parse(time.RFC3339, *s)
+	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%s が日時として読めません: %q", key, *s)
+		return time.Time{}, fmt.Errorf("%s が日時として読めません: %q", key, s)
 	}
 	return t, nil
 }
 
 // Encode は v を1行のJSONにする（末尾の改行なし）。< > & はエスケープしない。
 func Encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
+	switch t := v.(type) {
+	case *Item:
+		v = t.toJSON()
+	case *Tag:
+		v = t.toJSON()
 	}
-	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+	return jsonv2.Marshal(v, encodeOpts)
+}
+
+// itemSnapshot は読み込んだときのフィールドの値。
+type itemSnapshot struct {
+	id                               int64
+	title, body, status, due, source string
+	tags                             []string
+	priority                         int
+	star                             bool
+	created, updated                 time.Time
+	deletedAt                        *time.Time
+}
+
+func (it *Item) takeSnapshot() itemSnapshot {
+	s := itemSnapshot{
+		id: it.ID, title: it.Title, body: it.Body, status: it.Status, due: it.Due, source: it.Source,
+		tags: slices.Clone(it.Tags), priority: it.Priority, star: it.Star,
+		created: it.Created, updated: it.Updated,
+	}
+	if it.DeletedAt != nil {
+		t := *it.DeletedAt
+		s.deletedAt = &t
+	}
+	return s
+}
+
+// Modified は読み込んだときから値が変わったかを返す。読み込んでいない（新しく作った）項目は true。
+func (it *Item) Modified() bool {
+	if !it.loaded {
+		return true
+	}
+	o := &it.orig
+	sameDeleted := (o.deletedAt == nil) == (it.DeletedAt == nil) &&
+		(o.deletedAt == nil || o.deletedAt.Equal(*it.DeletedAt))
+	return !(o.id == it.ID && o.title == it.Title && o.body == it.Body && o.status == it.Status &&
+		o.due == it.Due && o.source == it.Source && slices.Equal(o.tags, it.Tags) &&
+		o.priority == it.Priority && o.star == it.Star &&
+		o.created.Equal(it.Created) && o.updated.Equal(it.Updated) && sameDeleted)
+}
+
+// UnchangedLine は変更がなければ読み込んだときの行を返し、変更があれば nil を返す。
+func (it *Item) UnchangedLine() []byte {
+	if it.line == nil || it.Modified() {
+		return nil
+	}
+	return it.line
+}
+
+// parallelThreshold 件以上なら、書き出しを複数の goroutine に分ける。
+const parallelThreshold = 512
+
+// EncodeItems は項目を1件1行で書き出す（各行の末尾に改行）。件数が多ければ並列に処理する。順番は items のまま。
+func EncodeItems(items []*Item) ([]byte, error) {
+	lines := make([][]byte, len(items))
+	errs := make([]error, len(items))
+	encodeRange := func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			lines[i], errs[i] = Encode(items[i])
+		}
+	}
+	if workers := runtime.GOMAXPROCS(0); len(items) >= parallelThreshold && workers > 1 {
+		var wg sync.WaitGroup
+		chunk := (len(items) + workers - 1) / workers
+		for lo := 0; lo < len(items); lo += chunk {
+			wg.Go(func() { encodeRange(lo, min(lo+chunk, len(items))) })
+		}
+		wg.Wait()
+	} else {
+		encodeRange(0, len(items))
+	}
+	size := 0
+	for i, b := range lines {
+		if errs[i] != nil {
+			return nil, errs[i]
+		}
+		size += len(b) + 1
+	}
+	buf := make([]byte, 0, size)
+	for _, b := range lines {
+		buf = append(append(buf, b...), '\n')
+	}
+	return buf, nil
 }

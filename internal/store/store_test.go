@@ -428,3 +428,76 @@ func TestUpdateReturnsNewState(t *testing.T) {
 		t.Errorf("db = %+v", db)
 	}
 }
+
+func TestLoadManyLinesKeepsOrder(t *testing.T) {
+	// 並列に読んでも、項目の順番と警告の行番号が保たれること
+	dir := t.TempDir()
+	var b strings.Builder
+	var wantIDs []int64
+	var wantWarn []int
+	lineNo := 0
+	for id := int64(1); id <= 5000; id++ {
+		lineNo++
+		if id%97 == 0 {
+			b.WriteString("{broken\n")
+			wantWarn = append(wantWarn, lineNo)
+			continue
+		}
+		b.WriteString(line(id, fmt.Sprintf("item %d", id)))
+		wantIDs = append(wantIDs, id)
+	}
+	writeFile(t, dir, ItemsFile, b.String())
+	db, err := New(dir).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(db.Items) != len(wantIDs) {
+		t.Fatalf("items = %d, want %d", len(db.Items), len(wantIDs))
+	}
+	for i, it := range db.Items {
+		if it.ID != wantIDs[i] || it.Title != fmt.Sprintf("item %d", it.ID) {
+			t.Fatalf("items[%d] = %d %q, want %d", i, it.ID, it.Title, wantIDs[i])
+		}
+	}
+	if len(db.Warnings) != len(wantWarn) {
+		t.Fatalf("warnings = %d, want %d", len(db.Warnings), len(wantWarn))
+	}
+	for i, w := range db.Warnings {
+		if w.Line != wantWarn[i] {
+			t.Fatalf("warnings[%d].Line = %d, want %d", i, w.Line, wantWarn[i])
+		}
+	}
+}
+
+func TestUpdateKeepsUnchangedLinesAsIs(t *testing.T) {
+	// 変更のない行は読んだときのまま書き戻す（省略された形の行も、そのまま残す）
+	dir := t.TempDir()
+	short := `{"id":1,"title":"省略された形","created":"2026-12-04T21:00:00+09:00","updated":"2026-12-04T21:00:00+09:00"}`
+	writeFile(t, dir, ItemsFile, short+"\n"+line(2, "b"))
+	_, err := New(dir).Update(func(db *DB) error {
+		db.Items[1].Title = "changed"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readFile(t, dir, ItemsFile)
+	if want := short + "\n" + line(2, "changed"); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestUpdateDetectsRemovedAndReordered(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ItemsFile, line(1, "a")+line(2, "b"))
+	s := New(dir)
+	if _, err := s.Update(func(db *DB) error {
+		db.Items = db.Items[:1]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, dir, ItemsFile); got != line(1, "a") {
+		t.Errorf("削除が書き込まれていない: %q", got)
+	}
+}
