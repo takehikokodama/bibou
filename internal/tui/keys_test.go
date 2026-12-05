@@ -117,6 +117,7 @@ func TestResolveHomeKeys(t *testing.T) {
 		{[]string{"enter"}, actOpen}, {[]string{"o"}, actOpen},
 		{[]string{"c"}, actCreate}, {[]string{"z"}, actUndo},
 		{[]string{"?"}, actHelp}, {[]string{"q"}, actQuit}, {[]string{"ctrl+c"}, actQuit},
+		{[]string{"esc"}, actQuit}, // ホームの Esc は q と同じ（決定事項 51）
 		{[]string{"g", "i"}, actGoOpen}, {[]string{"g", "a"}, actGoAll},
 		{[]string{"g", "d"}, actGoDone}, {[]string{"g", "t"}, actGoDeleted}, {[]string{"g", "l"}, actHome},
 		{[]string{"h"}, actNone},

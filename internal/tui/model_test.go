@@ -1054,3 +1054,24 @@ func TestDetailLinksURLs(t *testing.T) {
 		t.Error("source の URL がリンクになっていない")
 	}
 }
+
+func TestEscAtHomeAsksToQuit(t *testing.T) {
+	e := newEnvAtHome(t, titles("a")...)
+	if isQuit(e.press("esc")) {
+		t.Fatal("ホームの Esc ですぐに終了した")
+	}
+	if !strings.Contains(e.view(), "終了しますか？ (y/n)") {
+		t.Errorf("確認が出ない:\n%s", e.view())
+	}
+	if !isQuit(e.press("y")) {
+		t.Error("y で終了しない")
+	}
+	// 一覧 → Esc → ホーム → Esc で確認。もう一度 Esc では取り消す
+	e.press("enter", "esc", "esc")
+	if !strings.Contains(e.view(), "終了しますか？ (y/n)") {
+		t.Error("一覧から Esc を2回押しても確認が出ない")
+	}
+	if isQuit(e.press("esc")) || e.m.mode != modeHome {
+		t.Error("確認中の Esc は取り消すだけ")
+	}
+}
