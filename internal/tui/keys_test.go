@@ -29,6 +29,7 @@ func TestResolveListKeys(t *testing.T) {
 		{[]string{"g", "t"}, actGoDeleted},
 		{[]string{"g", "l"}, actHome},
 		{[]string{"h"}, actHome},
+		{[]string{"esc"}, actHome}, // 一覧の Esc はホームへ（決定事項 47）
 		{[]string{"z"}, actUndo},
 		{[]string{"?"}, actHelp},
 		{[]string{"+"}, actPriUp},

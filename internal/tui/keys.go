@@ -57,6 +57,7 @@ var listKeys = map[string]action{
 	"s": actStar, "l": actLabel, "b": actDue, "x": actSelect, "/": actSearch,
 	"z": actUndo, "?": actHelp, "+": actPriUp, "-": actPriDown, "S": actSort,
 	"E": actEditBody, "q": actQuit, "ctrl+c": actQuit, "h": actHome,
+	"esc": actHome, // 一覧の Esc はホームへ（決定事項 47）
 }
 
 // 2打鍵の操作。1打鍵目 → 2打鍵目 → 操作。

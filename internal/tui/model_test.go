@@ -880,3 +880,21 @@ func TestEnterInDetailEditsBody(t *testing.T) {
 		t.Error("編集のあとも詳細画面のまま")
 	}
 }
+
+func TestEscInListGoesHome(t *testing.T) {
+	e := newEnvAtHome(t, app.AddParams{Title: "a", Tags: []string{"work"}})
+	e.press("j", "j", "j", "enter") // work の一覧
+	e.press("esc")
+	if e.m.mode != modeHome {
+		t.Error("ホームから開いた一覧の Esc でホームに戻らない")
+	}
+	e.press("g", "d", "esc")
+	if e.m.mode != modeHome {
+		t.Error("g → d の一覧の Esc でホームに戻らない")
+	}
+	// 詳細画面の Esc はこれまでどおり一覧に戻る
+	e.press("enter", "enter", "esc")
+	if e.m.mode != modeList {
+		t.Errorf("詳細画面の Esc は一覧へ: mode=%v", e.m.mode)
+	}
+}
