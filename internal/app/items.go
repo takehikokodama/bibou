@@ -23,8 +23,13 @@ type AddParams struct {
 
 // EditParams はタイトル・本文の編集。nil のフィールドは変えない。
 type EditParams struct {
-	Title *string
-	Body  *string
+	Title    *string
+	Body     *string
+	Tags     *[]string // 指定した順に置き換える。接頭辞は付けない
+	Priority *int
+	Due      *string // due.Parse が受け付ける書き方。空か none なら期限を外す
+	Star     *bool
+	Source   *string
 }
 
 func checkTitle(title string) error {
@@ -139,12 +144,46 @@ func (a *App) Edit(id int64, p EditParams) (*Result, error) {
 			return nil, err
 		}
 	}
-	return a.mutate([]int64{id}, func(it *model.Item) error {
+	if p.Priority != nil {
+		if err := checkPriority(*p.Priority); err != nil {
+			return nil, err
+		}
+	}
+	dueDate := ""
+	if p.Due != nil && *p.Due != "" && *p.Due != "none" {
+		var err error
+		if dueDate, err = parseDue(*p.Due, a.Now()); err != nil {
+			return nil, err
+		}
+	}
+	var tags []string
+	var check func(db *store.DB) error
+	if p.Tags != nil {
+		tags = dedupe(*p.Tags)
+		// タグの検証には最新のタグ定義が必要なので、ロックの中で確かめる。
+		check = func(db *store.DB) error { return checkTags(db, tags) }
+	}
+	return a.mutateDB([]int64{id}, check, func(it *model.Item) error {
 		if p.Title != nil {
 			it.Title = *p.Title
 		}
 		if p.Body != nil {
 			it.Body = *p.Body
+		}
+		if p.Tags != nil {
+			it.Tags = tags
+		}
+		if p.Priority != nil {
+			it.Priority = *p.Priority
+		}
+		if p.Due != nil {
+			it.Due = dueDate
+		}
+		if p.Star != nil {
+			it.Star = *p.Star
+		}
+		if p.Source != nil {
+			it.Source = *p.Source
 		}
 		return nil
 	})

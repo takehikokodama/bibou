@@ -898,3 +898,89 @@ func TestEscInListGoesHome(t *testing.T) {
 		t.Errorf("詳細画面の Esc は一覧へ: mode=%v", e.m.mode)
 	}
 }
+
+func TestEditFieldsForm(t *testing.T) {
+	// r で本文以外（タイトル・タグ・優先度・期限・スター・source）をまとめて編集する（決定事項 48）
+	e := newEnv(t, app.AddParams{Title: "見積もり", Body: "本文", Tags: []string{"work"}, Priority: 2, Due: "2026-12-10", Source: "notes/a.md"})
+	e.press("r")
+	if e.m.mode != modeEdit {
+		t.Fatalf("編集のフォームが開かない: mode=%v", e.m.mode)
+	}
+	v := e.view()
+	for _, s := range []string{"見積もり", "work", "2", "2026-12-10", "なし", "notes/a.md"} {
+		if !strings.Contains(v, s) {
+			t.Errorf("今の値 %q が入っていない:\n%s", s, v)
+		}
+	}
+	// タイトルの末尾に足す
+	e.typeText("を確認")
+	// タグ：work のあとに meeting を補完で足す
+	e.press("down")
+	e.typeText(",mee")
+	e.press("tab")
+	// 優先度：2 → 1
+	e.press("down", "backspace")
+	e.typeText("1")
+	// 期限：消して外す
+	e.press("down", "ctrl+u")
+	// スター：スペースで切り替え
+	e.press("down", "space")
+	if !strings.Contains(e.view(), "★") {
+		t.Error("スペースでスターが付かない")
+	}
+	// source：変えない
+	e.press("enter")
+	if e.m.mode != modeList {
+		t.Fatalf("保存したら一覧に戻る: mode=%v message=%q", e.m.mode, e.m.message)
+	}
+	it := e.get(1)
+	if it.Title != "見積もりを確認" || !slices.Equal(it.Tags, []string{"work", "meeting"}) || it.Priority != 1 ||
+		it.Due != "" || !it.Star || it.Source != "notes/a.md" || it.Body != "本文" {
+		t.Errorf("編集の結果: %+v", it)
+	}
+	if it.Title != "見積もりを確認" {
+		t.Error("編集では接頭辞を付けない")
+	}
+	if e.m.message != "変更しました: 見積もりを確認（z で元に戻す）" {
+		t.Errorf("message = %q", e.m.message)
+	}
+	// 1回の z ですべて戻る
+	e.press("z")
+	back := e.get(1)
+	if back.Title != "見積もり" || !slices.Equal(back.Tags, []string{"work"}) || back.Priority != 2 || back.Due != "2026-12-10" || back.Star {
+		t.Errorf("z で戻らない: %+v", back)
+	}
+}
+
+func TestEditFieldsFormErrorsAndCancel(t *testing.T) {
+	e := newEnv(t, titles("a", "b")...)
+	// 未登録のタグはエラーで、フォームに残る
+	e.press("r", "down")
+	e.typeText("wrk")
+	e.press("enter")
+	if e.m.mode != modeEdit || !strings.Contains(e.m.message, "work") {
+		t.Errorf("mode=%v message=%q", e.m.mode, e.m.message)
+	}
+	// Esc で取り消す
+	e.press("esc")
+	if e.m.mode != modeList || len(e.get(1).Tags) != 0 {
+		t.Error("Esc で取り消せない")
+	}
+	// 複数を選択しているときは開かない
+	e.press("*", "a", "r")
+	if e.m.mode != modeList || !strings.Contains(e.m.message, "1件ずつ") {
+		t.Errorf("mode=%v message=%q", e.m.mode, e.m.message)
+	}
+	// 詳細画面から開いたら、詳細画面に戻る
+	e.press("*", "n", "enter", "r")
+	e.typeText("!")
+	e.press("enter")
+	if e.m.mode != modeDetail || e.get(1).Title != "a!" {
+		t.Errorf("mode=%v title=%q", e.m.mode, e.get(1).Title)
+	}
+	// 何も変えずに保存
+	e.press("r", "enter")
+	if e.m.message != "変更はありません" {
+		t.Errorf("message = %q", e.m.message)
+	}
+}

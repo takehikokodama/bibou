@@ -30,13 +30,14 @@ const (
 	actPriDown
 	actSort
 	actEditBody
+	actEditFields
 	actQuit
 )
 
 var actionNames = [...]string{
 	"none", "down", "up", "open", "back", "create", "done", "delete", "star", "label", "due",
 	"select", "selectAll", "selectNone", "search", "goOpen", "goAll", "goDone", "goDeleted", "home",
-	"undo", "help", "priUp", "priDown", "sort", "editBody", "quit",
+	"undo", "help", "priUp", "priDown", "sort", "editBody", "editFields", "quit",
 }
 
 func (a action) String() string { return actionNames[a] }
@@ -58,6 +59,7 @@ var listKeys = map[string]action{
 	"z": actUndo, "?": actHelp, "+": actPriUp, "-": actPriDown, "S": actSort,
 	"E": actEditBody, "q": actQuit, "ctrl+c": actQuit, "h": actHome,
 	"esc": actHome, // 一覧の Esc はホームへ（決定事項 47）
+	"r":   actEditFields,
 }
 
 // 2打鍵の操作。1打鍵目 → 2打鍵目 → 操作。
@@ -73,6 +75,7 @@ var detailKeys = map[string]action{
 	"u": actBack, "esc": actBack, "?": actHelp, "q": actQuit, "ctrl+c": actQuit,
 	"enter": actEditBody, // 一覧の Enter で詳細、詳細の Enter で本文の編集（決定事項 45）
 	"h":     actHome,
+	"r":     actEditFields,
 }
 
 // ホームで使えるキー。項目に依らない操作だけ（決定事項 46）。2打鍵は g だけ。

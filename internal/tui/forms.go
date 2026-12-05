@@ -11,29 +11,35 @@ import (
 	"github.com/example/bibou/internal/model"
 )
 
-// ---- 新規作成のフォーム ----
+// ---- 新規作成と編集のフォーム ----
 
+// フォームの欄。新規作成はタイトル〜期限の4つ、編集（r）はスターと source を加えた6つ。
 const (
 	fieldTitle = iota
 	fieldTags
 	fieldPriority
 	fieldDue
-	numFields
+	fieldStar
+	fieldSource
 )
 
-var fieldLabels = [numFields]string{"タイトル", "タグ", "優先度", "期限"}
+var fieldLabels = []string{"タイトル", "タグ", "優先度", "期限", "スター", "source"}
 
-// createForm は新規作成の入力。タイトル・タグ・優先度・期限を1画面で入力し、本文は Ctrl+E でエディタを開いて書く。
-type createForm struct {
-	fields   [numFields]lineInput
+// itemForm は項目の入力。
+// 新規作成（editID が 0）では、タイトル・タグ・優先度・期限を1画面で入力し、本文は Ctrl+E でエディタを開いて書く。
+// 編集（r。決定事項 48）では、本文以外の変えられるフィールドを今の値が入った状態で開く。
+type itemForm struct {
+	editID   int64
+	fields   []lineInput
+	star     bool // スターの欄はスペースで切り替える
 	focus    int
 	body     string
 	tagNames []string
 	hint     string // タグの補完の候補
 }
 
-func newCreateForm(tags []*model.Tag) createForm {
-	f := createForm{}
+func newItemForm(tags []*model.Tag, n int) itemForm {
+	f := itemForm{fields: make([]lineInput, n)}
 	for i := range f.fields {
 		f.fields[i] = newInput("")
 	}
@@ -47,22 +53,42 @@ func newCreateForm(tags []*model.Tag) createForm {
 	return f
 }
 
-func (f *createForm) focusCmd() tea.Cmd {
+func newCreateForm(tags []*model.Tag) itemForm { return newItemForm(tags, fieldStar) }
+
+// newEditForm は it の今の値を入れた編集のフォームを作る。
+func newEditForm(tags []*model.Tag, it *model.Item) itemForm {
+	f := newItemForm(tags, fieldSource+1)
+	f.editID = it.ID
+	f.fields[fieldTitle].SetValue(it.Title)
+	f.fields[fieldTags].SetValue(strings.Join(it.Tags, ","))
+	f.fields[fieldPriority].SetValue(strconv.Itoa(it.Priority))
+	f.fields[fieldDue].SetValue(it.Due)
+	f.fields[fieldDue].Placeholder = "空なら期限なし。today / +3d / fri なども使える"
+	f.fields[fieldSource].SetValue(it.Source)
+	f.star = it.Star
+	return f
+}
+
+func (f *itemForm) focusCmd() tea.Cmd {
 	for i := range f.fields {
 		f.fields[i].Blur()
+	}
+	if f.focus == fieldStar {
+		return nil
 	}
 	return f.fields[f.focus].Focus()
 }
 
-func (f *createForm) moveFocus(d int) tea.Cmd {
-	f.focus = (f.focus + d + numFields) % numFields
+func (f *itemForm) moveFocus(d int) tea.Cmd {
+	n := len(f.fields)
+	f.focus = (f.focus + d + n) % n
 	f.hint = ""
 	return f.focusCmd()
 }
 
 // completeTag は最後のタグ名を、登録済みのタグ名で補完する。
 // 候補が1つならその名前に、複数なら共通する先頭部分まで伸ばし、候補を hint に出す。
-func (f *createForm) completeTag() {
+func (f *itemForm) completeTag() {
 	in := &f.fields[fieldTags]
 	v := in.Value()
 	head, last := "", v
@@ -88,7 +114,6 @@ func (f *createForm) completeTag() {
 		f.hint = "候補: " + strings.Join(cands, " ")
 	}
 	in.SetValue(head + token)
-	in.CursorEnd()
 }
 
 func commonPrefix(ss []string) string {
@@ -101,26 +126,49 @@ func commonPrefix(ss []string) string {
 	return p
 }
 
-// params はフォームの入力を app.AddParams にする。優先度が数字でなければエラーの文を返す。
-func (f *createForm) params() (app.AddParams, string) {
-	p := app.AddParams{
-		Title: strings.TrimSpace(f.fields[fieldTitle].Value()),
-		Due:   strings.TrimSpace(f.fields[fieldDue].Value()),
-		Body:  f.body,
-	}
+func (f *itemForm) tags() []string {
+	tags := []string{}
 	for _, t := range strings.Split(f.fields[fieldTags].Value(), ",") {
 		if t = strings.TrimSpace(t); t != "" {
-			p.Tags = append(p.Tags, t)
+			tags = append(tags, t)
 		}
 	}
-	if s := strings.TrimSpace(f.fields[fieldPriority].Value()); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil {
-			return p, "優先度は 0〜3 で指定してください"
-		}
-		p.Priority = n
+	return tags
+}
+
+func (f *itemForm) priority() (int, string) {
+	s := strings.TrimSpace(f.fields[fieldPriority].Value())
+	if s == "" {
+		return 0, ""
 	}
-	return p, ""
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, "優先度は 0〜3 で指定してください"
+	}
+	return n, ""
+}
+
+// addParams はフォームの入力を app.AddParams にする。優先度が数字でなければエラーの文を返す。
+func (f *itemForm) addParams() (app.AddParams, string) {
+	pri, errText := f.priority()
+	return app.AddParams{
+		Title:    strings.TrimSpace(f.fields[fieldTitle].Value()),
+		Tags:     f.tags(),
+		Priority: pri,
+		Due:      strings.TrimSpace(f.fields[fieldDue].Value()),
+		Body:     f.body,
+	}, errText
+}
+
+// editParams はフォームの入力を app.EditParams にする。変えていない欄も渡す（変わったものだけが記録される）。
+func (f *itemForm) editParams() (app.EditParams, string) {
+	pri, errText := f.priority()
+	title := strings.TrimSpace(f.fields[fieldTitle].Value())
+	tags := f.tags()
+	due := strings.TrimSpace(f.fields[fieldDue].Value())
+	source := strings.TrimSpace(f.fields[fieldSource].Value())
+	star := f.star
+	return app.EditParams{Title: &title, Tags: &tags, Priority: &pri, Due: &due, Star: &star, Source: &source}, errText
 }
 
 func (m *Model) formKey(msg tea.KeyPressMsg) tea.Cmd {
@@ -143,16 +191,29 @@ func (m *Model) formKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return f.moveFocus(1)
 	case "ctrl+e":
-		return m.openEditor(f.body, true, 0)
+		if f.editID == 0 {
+			return m.openEditor(f.body, true, 0)
+		}
+		return nil
 	case "enter":
+		if f.editID != 0 {
+			return m.submitEdit()
+		}
 		return m.submitForm()
+	case "space":
+		if f.focus == fieldStar {
+			f.star = !f.star
+			return nil
+		}
 	}
-	f.fields[f.focus].Update(msg)
+	if f.focus != fieldStar {
+		f.fields[f.focus].Update(msg)
+	}
 	return nil
 }
 
 func (m *Model) submitForm() tea.Cmd {
-	p, errText := m.form.params()
+	p, errText := m.form.addParams()
 	if errText != "" {
 		m.message = "エラー: " + errText
 		return nil
@@ -168,6 +229,43 @@ func (m *Model) submitForm() tea.Cmd {
 	m.reload()
 	if i := m.indexOf(res.Items[0].ID); i >= 0 {
 		m.cursor = i
+	}
+	return nil
+}
+
+// openEditForm は r の編集のフォームを開く。対象は1件だけ。
+func (m *Model) openEditForm() tea.Cmd {
+	ids := m.targetIDs()
+	if len(ids) == 0 {
+		return nil
+	}
+	if len(ids) > 1 {
+		m.message = "1件ずつ編集します（選択を解除してください）"
+		return nil
+	}
+	it, err := m.app.Get(ids[0])
+	if err != nil {
+		m.message = errorText(err)
+		return nil
+	}
+	m.form = newEditForm(m.tags, it)
+	m.formReturn = m.mode
+	m.mode = modeEdit
+	return m.form.focusCmd()
+}
+
+func (m *Model) submitEdit() tea.Cmd {
+	p, errText := m.form.editParams()
+	if errText != "" {
+		m.message = "エラー: " + errText
+		return nil
+	}
+	ret := m.formReturn
+	m.mode = ret
+	if !m.applyTo([]int64{m.form.editID}, func(ids ...int64) (*app.Result, error) {
+		return m.app.Edit(ids[0], p)
+	}, describeEdit) {
+		m.mode = modeEdit // エラーならフォームに残る
 	}
 	return nil
 }

@@ -171,3 +171,75 @@ func TestListNoTag(t *testing.T) {
 	_, err = e.List(ListParams{NoTag: true, Tag: "work"})
 	wantInputError(t, err, "タグ")
 }
+
+func TestEditAllFields(t *testing.T) {
+	// TUI の r：本文以外の変えられるフィールドをまとめて変え、1回の Undo で戻す（決定事項 48）
+	e := newEnv(t)
+	e.tag(t, "work", TagParams{})
+	e.tag(t, "meeting", TagParams{Prefix: ptr("{date} ")})
+	it := e.add(t, AddParams{Title: "a", Body: "本文", Tags: []string{"work"}, Priority: 2, Due: "2026-12-10", Source: "s"})
+	r, err := e.Edit(it.ID, EditParams{
+		Title:    ptr("b"),
+		Tags:     ptr([]string{"meeting", "work", "meeting"}),
+		Priority: ptr(1),
+		Due:      ptr("+3d"),
+		Star:     ptr(true),
+		Source:   ptr("notes/x.md"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.get(t, it.ID)
+	if got.Title != "b" || len(got.Tags) != 2 || got.Tags[0] != "meeting" || got.Tags[1] != "work" ||
+		got.Priority != 1 || got.Due != "2026-12-07" || !got.Star || got.Source != "notes/x.md" || got.Body != "本文" {
+		t.Errorf("got %+v", got)
+	}
+	if got.Title != "b" {
+		t.Error("編集では接頭辞を付けない")
+	}
+	if _, err := e.Undo(r.Undo); err != nil {
+		t.Fatal(err)
+	}
+	back := e.get(t, it.ID)
+	if back.Title != "a" || len(back.Tags) != 1 || back.Priority != 2 || back.Due != "2026-12-10" || back.Star || back.Source != "s" {
+		t.Errorf("1回の Undo で戻らない: %+v", back)
+	}
+
+	// 期限は空か none で外せる
+	for _, d := range []string{"", "none"} {
+		e.Edit(it.ID, EditParams{Due: ptr("2026-12-10")})
+		if _, err := e.Edit(it.ID, EditParams{Due: ptr(d)}); err != nil {
+			t.Fatal(err)
+		}
+		if e.get(t, it.ID).Due != "" {
+			t.Errorf("Due %q で外れない", d)
+		}
+	}
+	// タグを空にできる
+	if _, err := e.Edit(it.ID, EditParams{Tags: ptr([]string{})}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.get(t, it.ID).Tags) != 0 {
+		t.Error("タグを空にできない")
+	}
+
+	// 不正な値は何も書き込まない
+	before := e.itemsFile(t)
+	bad := map[string]EditParams{
+		"未登録のタグ": {Title: ptr("c"), Tags: ptr([]string{"wrk"})},
+		"優先度":    {Title: ptr("c"), Priority: ptr(4)},
+		"期限":     {Title: ptr("c"), Due: ptr("13/40")},
+		"タイトル":   {Title: ptr(""), Star: ptr(true)},
+	}
+	for name, p := range bad {
+		_, err := e.Edit(it.ID, p)
+		if err == nil || !IsInput(err) {
+			t.Errorf("%s: 入力の誤りにならない: %v", name, err)
+		}
+		if e.itemsFile(t) != before {
+			t.Errorf("%s: 書き込まれた", name)
+		}
+	}
+	_, err = e.Edit(it.ID, EditParams{Tags: ptr([]string{"wrk"})})
+	wantInputError(t, err, "work")
+}

@@ -78,4 +78,5 @@ var (
 	describeRestore = phrase("復元しました", "%d件を復元しました")
 	describeLabel   = phrase("タグを変更しました", "%d件のタグを変更しました")
 	describeBody    = phrase("本文を更新しました", "%d件の本文を更新しました")
+	describeEdit    = phrase("変更しました", "%d件を変更しました")
 )

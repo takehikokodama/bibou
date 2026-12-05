@@ -65,7 +65,7 @@ func (m *Model) View() tea.View {
 		body = m.viewDetail()
 	case modeHelp:
 		body = m.viewHelp()
-	case modeCreate:
+	case modeCreate, modeEdit:
 		body = m.viewForm()
 	case modeLabel:
 		body = m.viewPicker("タグの付け外し（スペースで切り替え、Enter で反映、Esc で取り消し）")
@@ -345,6 +345,7 @@ var helpRows = [][2]string{
 	{"z", "直前の操作を元に戻す"},
 	{"+ / -", "優先度を上げる／下げる"},
 	{"S", "並び順を切り替える"},
+	{"r", "タイトル・タグ・優先度・期限・スター・source を編集する"},
 	{"E", "本文を $EDITOR で編集する（詳細画面では Enter でも）"},
 	{"?", "キー一覧（Esc で閉じる）"},
 	{"q", "終了（y で確定。Ctrl+C はすぐに終了）"},
@@ -361,24 +362,42 @@ func (m *Model) viewHelp() string {
 
 func (m *Model) viewForm() string {
 	f := &m.form
-	lines := []string{styleBold.Render("新規作成"), ""}
+	title := "新規作成"
+	if f.editID != 0 {
+		title = fmt.Sprintf("編集  #%d（本文は E か詳細画面の Enter で編集）", f.editID)
+	}
+	lines := []string{styleBold.Render(truncate(title, m.width)), ""}
 	for i := range f.fields {
 		label := fieldLabels[i] + strings.Repeat(" ", max(1, 10-displayWidth(fieldLabels[i])))
 		mark := "  "
 		if i == f.focus {
 			mark = "> "
 		}
-		lines = append(lines, truncate(mark+label+f.fields[i].View(), m.width))
+		value := f.fields[i].View()
+		if i == fieldStar {
+			value = "なし"
+			if f.star {
+				value = "★"
+			}
+			if i == f.focus {
+				value = styleCursor.Render(value) + styleFaint.Render("  スペースで切り替え")
+			}
+		}
+		lines = append(lines, truncate(mark+label+value, m.width))
 	}
-	body := "なし"
-	if f.body != "" {
-		body = fmt.Sprintf("%d行", strings.Count(f.body, "\n")+1)
+	help := "  Enter: 保存  ↑/↓: 項目の移動  Tab: タグの補完  Esc: 取り消し"
+	if f.editID == 0 {
+		body := "なし"
+		if f.body != "" {
+			body = fmt.Sprintf("%d行", strings.Count(f.body, "\n")+1)
+		}
+		lines = append(lines, "  本文      "+body)
+		help = "  Enter: 作成  ↑/↓: 項目の移動  Tab: タグの補完  Ctrl+E: 本文をエディタで書く  Esc: 取り消し"
 	}
-	lines = append(lines, "  本文      "+body)
 	if f.hint != "" {
 		lines = append(lines, "", styleFaint.Render(truncate("  "+f.hint, m.width)))
 	}
-	lines = append(lines, "", styleFaint.Render(truncate("  Enter: 作成  ↑/↓: 項目の移動  Tab: タグの補完  Ctrl+E: 本文をエディタで書く  Esc: 取り消し", m.width)))
+	lines = append(lines, "", styleFaint.Render(truncate(help, m.width)))
 	return m.layout(lines)
 }
 

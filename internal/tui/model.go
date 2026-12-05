@@ -27,6 +27,7 @@ const (
 	modeLabel
 	modeDue
 	modeHome
+	modeEdit
 )
 
 // listKind は一覧の種類。
@@ -92,7 +93,7 @@ type Model struct {
 	search  lineInput
 	due     lineInput
 	targets []int64 // タグの付け外し・期限の入力の対象
-	form    createForm
+	form    itemForm
 	picker  picker
 
 	// execEditor はエディタで path を開くコマンドを作る。テストでは差し替える。
@@ -285,8 +286,10 @@ func (m *Model) paste(msg tea.PasteMsg) {
 		m.applyFilter()
 	case modeDue:
 		m.due.Update(msg)
-	case modeCreate:
-		m.form.fields[m.form.focus].Update(msg)
+	case modeCreate, modeEdit:
+		if m.form.focus != fieldStar {
+			m.form.fields[m.form.focus].Update(msg)
+		}
 	}
 }
 
@@ -295,7 +298,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch m.mode {
 	case modeSearch:
 		return m.searchKey(msg)
-	case modeCreate:
+	case modeCreate, modeEdit:
 		return m.formKey(msg)
 	case modeLabel:
 		return m.labelKey(key)
@@ -441,6 +444,8 @@ func (m *Model) do(act action) tea.Cmd {
 		return m.due.Focus()
 	case actEditBody:
 		return m.editBody()
+	case actEditFields:
+		return m.openEditForm()
 	}
 	return nil
 }
