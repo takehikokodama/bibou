@@ -79,6 +79,9 @@ func TestResolveDetailKeys(t *testing.T) {
 		"enter": actEditBody, // 詳細画面の Enter は本文の編集（決定事項 45）
 		"h":     actHome,
 		"r":     actEditFields,
+		// 本文が長いときのスクロール（決定事項 49）
+		"j": actDown, "down": actDown, "k": actUp, "up": actUp,
+		"pgdown": actPageDown, "space": actPageDown, "pgup": actPageUp,
 	}
 	for k, want := range allowed {
 		var ks keyState
@@ -86,7 +89,7 @@ func TestResolveDetailKeys(t *testing.T) {
 			t.Errorf("詳細画面の %q: got %v, want %v", k, got, want)
 		}
 	}
-	for _, k := range []string{"j", "k", "o", "c", "x", "/", "g", "*", "S"} {
+	for _, k := range []string{"o", "c", "x", "/", "g", "*", "S"} {
 		var ks keyState
 		if got := ks.resolve(screenDetail, k); got != actNone {
 			t.Errorf("詳細画面の %q は何もしない: got %v", k, got)

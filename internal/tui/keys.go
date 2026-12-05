@@ -31,13 +31,15 @@ const (
 	actSort
 	actEditBody
 	actEditFields
+	actPageDown
+	actPageUp
 	actQuit
 )
 
 var actionNames = [...]string{
 	"none", "down", "up", "open", "back", "create", "done", "delete", "star", "label", "due",
 	"select", "selectAll", "selectNone", "search", "goOpen", "goAll", "goDone", "goDeleted", "home",
-	"undo", "help", "priUp", "priDown", "sort", "editBody", "editFields", "quit",
+	"undo", "help", "priUp", "priDown", "sort", "editBody", "editFields", "pageDown", "pageUp", "quit",
 }
 
 func (a action) String() string { return actionNames[a] }
@@ -76,6 +78,9 @@ var detailKeys = map[string]action{
 	"enter": actEditBody, // 一覧の Enter で詳細、詳細の Enter で本文の編集（決定事項 45）
 	"h":     actHome,
 	"r":     actEditFields,
+	// 本文が長いときのスクロール（決定事項 49）
+	"j": actDown, "down": actDown, "k": actUp, "up": actUp,
+	"pgdown": actPageDown, "space": actPageDown, "pgup": actPageUp,
 }
 
 // ホームで使えるキー。項目に依らない操作だけ（決定事項 46）。2打鍵は g だけ。

@@ -112,6 +112,12 @@ func (m *Model) statusLine() string {
 	if m.query != "" {
 		parts = append(parts, "検索: "+m.query)
 	}
+	if m.mode == modeDetail {
+		// 本文が画面に収まらないときは、見ている位置を出す
+		if n, h := len(m.detailLines()), m.detailHeight(); n > h {
+			parts = append(parts, fmt.Sprintf("%d–%d / %d行", m.detailOffset+1, min(n, m.detailOffset+h), n))
+		}
+	}
 	parts = append(parts, "? でキー一覧")
 	return m.fillStatus(" " + strings.Join(parts, " | "))
 }
@@ -260,10 +266,12 @@ func (m *Model) renderTag(name string, plain bool) string {
 
 var priorityNames = map[int]string{0: "なし", 1: "1（高）", 2: "2（中）", 3: "3（低）"}
 
-func (m *Model) viewDetail() string {
+// detailLines は詳細画面のすべての行（画面の幅で折り返したもの）を返す。項目がなければ nil。
+// タイトル・本文・source の URL はリンクにする（決定事項 50）。
+func (m *Model) detailLines() []string {
 	it := m.detailItem()
 	if it == nil {
-		return m.layout(nil)
+		return nil
 	}
 	status := "未完了"
 	if it.Status == model.StatusDone {
@@ -287,8 +295,11 @@ func (m *Model) viewDetail() string {
 			dueText = styleOverdue.Render(it.Due + "（期限切れ）")
 		}
 	}
-	lines := []string{
-		styleBold.Render(fmt.Sprintf("#%d %s", it.ID, it.Title)),
+	var lines []string
+	for _, l := range wrapLinked(fmt.Sprintf("#%d %s", it.ID, it.Title), m.width) {
+		lines = append(lines, ansi.SGR(ansi.AttrBold)+l+ansi.SGR(ansi.AttrNormalIntensity))
+	}
+	lines = append(lines, m.wrap([]string{
 		"",
 		"状態      " + status,
 		"優先度    " + priorityNames[it.Priority],
@@ -297,17 +308,53 @@ func (m *Model) viewDetail() string {
 		"期限      " + dueText,
 		"作成      " + it.Created.Format("2006-01-02 15:04"),
 		"更新      " + it.Updated.Format("2006-01-02 15:04"),
-	}
+	})...)
 	if it.Source != "" {
-		lines = append(lines, "source    "+it.Source)
+		lines = append(lines, wrapLinked("source    "+it.Source, m.width)...)
 	}
 	lines = append(lines, styleFaint.Render(strings.Repeat("─", max(1, min(m.width, 40)))))
 	if it.Body == "" {
 		lines = append(lines, styleFaint.Render("（本文なし。Enter か E で編集）"))
 	} else {
-		lines = append(lines, strings.Split(it.Body, "\n")...)
+		for _, l := range strings.Split(it.Body, "\n") {
+			lines = append(lines, wrapLinked(l, m.width)...)
+		}
 	}
-	return m.layout(m.wrap(lines))
+	return lines
+}
+
+// detailHeight は詳細画面で本文などに使える行数。
+func (m *Model) detailHeight() int { return max(1, m.height-m.footerHeight()) }
+
+// footerHeight は画面の下に出す行の数（footer と同じ数え方。状態行の中身は作らない）。
+func (m *Model) footerHeight() int {
+	n := 1 // 状態行
+	if m.mode == modeSearch || m.mode == modeDue {
+		n++
+	}
+	if m.warning != "" {
+		n++
+	}
+	if m.message != "" {
+		n++
+	}
+	return n
+}
+
+// maxDetailOffset はスクロールできる最大の位置。
+func (m *Model) maxDetailOffset() int {
+	return max(0, len(m.detailLines())-m.detailHeight())
+}
+
+// scrollDetail は詳細画面を d 行スクロールする。端ではそれ以上動かない（決定事項 49）。
+func (m *Model) scrollDetail(d int) {
+	m.detailOffset = max(0, min(m.detailOffset+d, m.maxDetailOffset()))
+}
+
+func (m *Model) viewDetail() string {
+	lines := m.detailLines()
+	m.detailOffset = max(0, min(m.detailOffset, m.maxDetailOffset()))
+	return m.layout(lines[min(m.detailOffset, len(lines)):])
 }
 
 // wrap は画面の幅を超える行を折り返す。
@@ -347,6 +394,7 @@ var helpRows = [][2]string{
 	{"S", "並び順を切り替える"},
 	{"r", "タイトル・タグ・優先度・期限・スター・source を編集する"},
 	{"E", "本文を $EDITOR で編集する（詳細画面では Enter でも）"},
+	{"j / k, PgDn / PgUp", "詳細画面で本文をスクロールする（スペースでも1画面進む）"},
 	{"?", "キー一覧（Esc で閉じる）"},
 	{"q", "終了（y で確定。Ctrl+C はすぐに終了）"},
 }

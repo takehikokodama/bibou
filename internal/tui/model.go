@@ -74,17 +74,18 @@ type Model struct {
 	home       []homeEntry
 	homeCursor int
 
-	kind     listKind
-	tag      string // kindTag のときのタグ
-	query    string // 検索語（今の一覧を絞り込む）
-	sortIdx  int    // app.SortKeys の添字
-	base     []*model.Item
-	items    []*model.Item // base を query で絞り込んだもの。画面に出す一覧
-	tags     []*model.Tag  // 名前順
-	cursor   int
-	offset   int // 一覧の表示を始める行
-	selected map[int64]bool
-	detailID int64
+	kind         listKind
+	tag          string // kindTag のときのタグ
+	query        string // 検索語（今の一覧を絞り込む）
+	sortIdx      int    // app.SortKeys の添字
+	base         []*model.Item
+	items        []*model.Item // base を query で絞り込んだもの。画面に出す一覧
+	tags         []*model.Tag  // 名前順
+	cursor       int
+	offset       int // 一覧の表示を始める行
+	selected     map[int64]bool
+	detailID     int64
+	detailOffset int // 詳細画面のスクロールの位置（行）
 
 	undo    []*app.Undo
 	message string // 状態行に出す知らせ
@@ -340,7 +341,15 @@ func (m *Model) do(act action) tea.Cmd {
 	case actQuit:
 		m.confirmQuit = true
 		m.message = "終了しますか？ (y/n)"
+	case actPageDown:
+		m.scrollDetail(m.detailHeight() - 1)
+	case actPageUp:
+		m.scrollDetail(-(m.detailHeight() - 1))
 	case actDown:
+		if m.mode == modeDetail {
+			m.scrollDetail(1)
+			return nil
+		}
 		if m.mode == modeHome {
 			m.homeCursor = min(m.homeCursor+1, len(m.home)-1)
 			return nil
@@ -348,6 +357,10 @@ func (m *Model) do(act action) tea.Cmd {
 		m.cursor = min(m.cursor+1, len(m.items)-1)
 		m.cursor = max(m.cursor, 0)
 	case actUp:
+		if m.mode == modeDetail {
+			m.scrollDetail(-1)
+			return nil
+		}
 		if m.mode == modeHome {
 			m.homeCursor = max(m.homeCursor-1, 0)
 			return nil
@@ -360,6 +373,7 @@ func (m *Model) do(act action) tea.Cmd {
 		}
 		if it := m.current(); it != nil {
 			m.detailID = it.ID
+			m.detailOffset = 0
 			m.mode = modeDetail
 		}
 	case actBack:

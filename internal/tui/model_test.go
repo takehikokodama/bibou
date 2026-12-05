@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/example/bibou/internal/app"
 	"github.com/example/bibou/internal/model"
@@ -638,7 +640,6 @@ func TestDetailView(t *testing.T) {
 	if !e.get(1).Star || e.m.mode != modeDetail {
 		t.Error("s のあとも詳細画面のまま")
 	}
-	e.press("j") // 詳細画面では j は何もしない
 	e.press("e") // 一覧から外れるので一覧に戻り、次の項目へ
 	if e.m.mode != modeList || e.cursorID() != 2 {
 		t.Errorf("mode=%v cursor=%d", e.m.mode, e.cursorID())
@@ -982,5 +983,74 @@ func TestEditFieldsFormErrorsAndCancel(t *testing.T) {
 	e.press("r", "enter")
 	if e.m.message != "変更はありません" {
 		t.Errorf("message = %q", e.m.message)
+	}
+}
+
+func TestDetailScrollsLongBody(t *testing.T) {
+	// 本文が画面に収まらないときは j/k・↑/↓・PgUp/PgDn でスクロールする（決定事項 49）
+	var lines []string
+	for i := 1; i <= 100; i++ {
+		lines = append(lines, fmt.Sprintf("本文の%03d行目", i))
+	}
+	e := newEnv(t, app.AddParams{Title: "長い本文", Body: strings.Join(lines, "\n")}, app.AddParams{Title: "b"})
+	e.m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	e.press("enter")
+	v := e.view()
+	if !strings.Contains(v, "長い本文") || strings.Contains(v, "本文の100行目") {
+		t.Fatalf("最初は先頭から:\n%s", v)
+	}
+	if !strings.Contains(v, "行") || !strings.Contains(v, "/ 110行") {
+		t.Errorf("状態行に位置が出ない:\n%s", v)
+	}
+	e.press("j", "j")
+	if e.m.detailOffset != 2 {
+		t.Errorf("j で1行ずつ: offset=%d", e.m.detailOffset)
+	}
+	e.press("k")
+	if e.m.detailOffset != 1 {
+		t.Errorf("k で戻る: offset=%d", e.m.detailOffset)
+	}
+	for range 20 {
+		e.press("pgdown")
+	}
+	v = e.view()
+	if !strings.Contains(v, "本文の100行目") {
+		t.Errorf("PgDn で最後まで見られない:\n%s", v)
+	}
+	end := e.m.detailOffset
+	e.press("j", "space")
+	if e.m.detailOffset != end {
+		t.Errorf("末尾より先には進まない: %d → %d", end, e.m.detailOffset)
+	}
+	e.press("pgup")
+	if e.m.detailOffset >= end {
+		t.Error("PgUp で戻らない")
+	}
+	// 一覧に戻ってから開き直すと先頭から
+	e.press("u", "enter")
+	if e.m.detailOffset != 0 {
+		t.Errorf("開き直したら先頭から: %d", e.m.detailOffset)
+	}
+	// 短い本文では位置を出さず、スクロールもしない
+	e.press("u", "j", "enter", "j")
+	if e.m.detailOffset != 0 || strings.Contains(e.view(), "/ ") && strings.Contains(e.view(), "行 |") {
+		t.Errorf("短い本文でスクロールした: %d", e.m.detailOffset)
+	}
+}
+
+func TestDetailLinksURLs(t *testing.T) {
+	// 詳細画面のタイトル・本文・source の URL はリンクにする。一覧はそのまま（決定事項 50）
+	url := "https://example.com/docs/a"
+	e := newEnv(t, app.AddParams{Title: "資料 " + url, Body: "参考: " + url + "。", Source: "https://example.org/src"})
+	if strings.Contains(e.view(), ansi.SetHyperlink(url)) {
+		t.Error("一覧ではリンクにしない")
+	}
+	e.press("enter")
+	v := e.view()
+	if strings.Count(v, ansi.SetHyperlink(url)) < 2 {
+		t.Errorf("タイトルと本文の URL がリンクになっていない:\n%q", v)
+	}
+	if !strings.Contains(v, ansi.SetHyperlink("https://example.org/src")) {
+		t.Error("source の URL がリンクになっていない")
 	}
 }
