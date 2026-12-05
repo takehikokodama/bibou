@@ -410,8 +410,12 @@ func TestConcurrentUpdates(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			// 各goroutineで別の Store を使い、別のプロセスと同じ状況にする
-			_, err := New(dir).Update(func(db *DB) error {
+			// 各goroutineで別の Store を使い、別のプロセスと同じ状況にする。
+			// 確かめたいのは件数とidの重複なので、ロック待ちは長くする。50件が順に書き込むと、
+			// 遅いディスク（CI）では最後の1件の待ち時間が既定の2秒を超えることがある（2秒の時間切れは TestLockTimeout で確かめる）
+			s := New(dir)
+			s.LockTimeout = time.Minute
+			_, err := s.Update(func(db *DB) error {
 				addItem(db, fmt.Sprintf("item %d", i))
 				return nil
 			})
