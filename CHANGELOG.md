@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-05
 
 First release.
 
@@ -21,3 +21,6 @@ First release.
 - Stale temporary files left by a killed write are removed by the next write.
 - `bibou edit` can also change tags, priority, due date, star and source.
 - Release builds for linux and darwin (amd64, arm64) with GoReleaser.
+
+[Unreleased]: https://github.com/takehikokodama/bibou/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/takehikokodama/bibou/releases/tag/v0.1.0
