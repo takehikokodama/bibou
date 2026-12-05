@@ -25,8 +25,8 @@ const (
 	modeSearch
 	modeCreate
 	modeLabel
-	modeTagFilter
 	modeDue
+	modeHome
 )
 
 // listKind は一覧の種類。
@@ -38,10 +38,11 @@ const (
 	kindDone
 	kindDeleted
 	kindTag
+	kindUntagged
 )
 
 var kindNames = map[listKind]string{
-	kindOpen: "未完了", kindAll: "すべて", kindDone: "完了", kindDeleted: "削除済み", kindTag: "タグ",
+	kindOpen: "未完了", kindAll: "すべて", kindDone: "完了", kindDeleted: "削除済み", kindTag: "タグ", kindUntagged: "タグなし",
 }
 
 var sortNames = map[string]string{"pri": "優先度", "due": "期限", "created": "作成日", "title": "タイトル"}
@@ -67,6 +68,10 @@ type Model struct {
 	helpReturn    mode // ヘルプを閉じたときに戻る画面
 	fromDetail    bool // 入力欄を詳細画面から開いた
 	confirmQuit   bool // q を押して、終了の確認を待っている
+	formReturn    mode // 新規作成のフォームを閉じたときに戻る画面
+
+	home       []homeEntry
+	homeCursor int
 
 	kind     listKind
 	tag      string // kindTag のときのタグ
@@ -104,6 +109,7 @@ func newModel(a *app.App) (*Model, error) {
 			return tea.ExecProcess(editor.Command(path), done)
 		},
 		width: 80, height: 24,
+		mode: modeHome, // 起動するとホーム（決定事項 46）
 	}
 	m.due.Placeholder = "2026-12-10 / 12/10 / today / tomorrow / +3d / mon〜sun / none"
 	a.Warn = m.warn
@@ -134,13 +140,19 @@ func (m *Model) listParams() app.ListParams {
 		p.Status = "deleted"
 	case kindTag:
 		p.Status, p.Tag = "open", m.tag // タグで絞り込むのは未完了だけ（決定事項 35）
+	case kindUntagged:
+		p.Status, p.NoTag = "open", true
 	}
 	return p
 }
 
 // refresh はファイルを読み直して一覧を作り直す。カーソルと選択はできるだけ保つ。
+// ホームを開いているときは、ホームの件数を作り直す。
 func (m *Model) refresh() error {
 	m.warning = ""
+	if m.mode == modeHome {
+		return m.refreshHome()
+	}
 	items, tags, err := m.app.ListWithTags(m.listParams())
 	if err != nil {
 		return err
@@ -287,8 +299,6 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.formKey(msg)
 	case modeLabel:
 		return m.labelKey(key)
-	case modeTagFilter:
-		return m.tagFilterKey(key)
 	case modeDue:
 		return m.dueKey(msg)
 	}
@@ -299,6 +309,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		scr = screenDetail
 	case modeHelp:
 		scr = screenHelp
+	case modeHome:
+		scr = screenHome
 	}
 	if key == "ctrl+c" {
 		return tea.Quit
@@ -326,11 +338,23 @@ func (m *Model) do(act action) tea.Cmd {
 		m.confirmQuit = true
 		m.message = "終了しますか？ (y/n)"
 	case actDown:
+		if m.mode == modeHome {
+			m.homeCursor = min(m.homeCursor+1, len(m.home)-1)
+			return nil
+		}
 		m.cursor = min(m.cursor+1, len(m.items)-1)
 		m.cursor = max(m.cursor, 0)
 	case actUp:
+		if m.mode == modeHome {
+			m.homeCursor = max(m.homeCursor-1, 0)
+			return nil
+		}
 		m.cursor = max(m.cursor-1, 0)
 	case actOpen:
+		if m.mode == modeHome {
+			m.openHomeEntry()
+			return nil
+		}
 		if it := m.current(); it != nil {
 			m.detailID = it.ID
 			m.mode = modeDetail
@@ -360,20 +384,19 @@ func (m *Model) do(act action) tea.Cmd {
 	case actSelectNone:
 		clear(m.selected)
 	case actGoOpen:
+		m.mode = modeList
 		m.switchList(kindOpen, "")
 	case actGoAll:
+		m.mode = modeList
 		m.switchList(kindAll, "")
 	case actGoDone:
+		m.mode = modeList
 		m.switchList(kindDone, "")
 	case actGoDeleted:
+		m.mode = modeList
 		m.switchList(kindDeleted, "")
-	case actGoTag:
-		if len(m.tags) == 0 {
-			m.message = "登録済みのタグがありません（bibou tag create で登録します）"
-			return nil
-		}
-		m.picker = newPicker(m.tags, nil)
-		m.mode = modeTagFilter
+	case actHome:
+		m.goHome()
 	case actSort:
 		m.sortIdx = (m.sortIdx + 1) % len(app.SortKeys)
 		app.SortItems(m.base, app.SortKeys[m.sortIdx], false)
@@ -385,6 +408,7 @@ func (m *Model) do(act action) tea.Cmd {
 		return m.search.Focus()
 	case actCreate:
 		m.form = newCreateForm(m.tags)
+		m.formReturn = m.mode
 		m.mode = modeCreate
 		return m.form.focusCmd()
 	case actUndo:
@@ -595,25 +619,6 @@ func (m *Model) labelKey(key string) tea.Cmd {
 	case "esc":
 		m.targets = nil
 		m.mode = m.returnMode()
-	case "ctrl+c":
-		return tea.Quit
-	}
-	return nil
-}
-
-// ---- タグで絞り込み ----
-
-func (m *Model) tagFilterKey(key string) tea.Cmd {
-	switch key {
-	case "j", "down":
-		m.picker.move(1)
-	case "k", "up":
-		m.picker.move(-1)
-	case "enter":
-		m.mode = modeList
-		m.switchList(kindTag, m.picker.tags[m.picker.cursor].Name)
-	case "esc":
-		m.mode = modeList
 	case "ctrl+c":
 		return tea.Quit
 	}

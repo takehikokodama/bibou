@@ -128,7 +128,7 @@ func (m *Model) formKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
 		m.message = ""
-		m.mode = modeList
+		m.mode = m.formReturn
 		return nil
 	case "ctrl+c":
 		return tea.Quit
@@ -163,7 +163,7 @@ func (m *Model) submitForm() tea.Cmd {
 		return nil
 	}
 	m.pushUndo(res.Undo)
-	m.mode = modeList
+	m.mode = m.formReturn
 	m.message = "作成しました: " + res.Items[0].Title + undoHint
 	m.reload()
 	if i := m.indexOf(res.Items[0].ID); i >= 0 {

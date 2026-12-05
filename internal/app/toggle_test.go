@@ -153,3 +153,21 @@ func TestUndoEmpty(t *testing.T) {
 		t.Error("nil は空")
 	}
 }
+
+func TestListNoTag(t *testing.T) {
+	e := newEnv(t)
+	e.tag(t, "work", TagParams{})
+	e.add(t, AddParams{Title: "a", Tags: []string{"work"}})
+	e.add(t, AddParams{Title: "b"})
+	e.add(t, AddParams{Title: "c"})
+	e.Done(3)
+	items, err := e.List(ListParams{NoTag: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(items); len(got) != 1 || got[0] != 2 {
+		t.Errorf("タグなしの未完了 = %v, want [2]", got)
+	}
+	_, err = e.List(ListParams{NoTag: true, Tag: "work"})
+	wantInputError(t, err, "タグ")
+}

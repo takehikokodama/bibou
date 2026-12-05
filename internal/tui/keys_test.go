@@ -27,7 +27,8 @@ func TestResolveListKeys(t *testing.T) {
 		{[]string{"g", "a"}, actGoAll},
 		{[]string{"g", "d"}, actGoDone},
 		{[]string{"g", "t"}, actGoDeleted},
-		{[]string{"g", "l"}, actGoTag},
+		{[]string{"g", "l"}, actHome},
+		{[]string{"h"}, actHome},
 		{[]string{"z"}, actUndo},
 		{[]string{"?"}, actHelp},
 		{[]string{"+"}, actPriUp},
@@ -74,6 +75,7 @@ func TestResolveDetailKeys(t *testing.T) {
 		"+": actPriUp, "-": actPriDown, "E": actEditBody, "z": actUndo,
 		"u": actBack, "esc": actBack, "?": actHelp, "q": actQuit, "ctrl+c": actQuit,
 		"enter": actEditBody, // 詳細画面の Enter は本文の編集（決定事項 45）
+		"h":     actHome,
 	}
 	for k, want := range allowed {
 		var ks keyState
@@ -94,6 +96,39 @@ func TestResolveHelpKeys(t *testing.T) {
 		var ks keyState
 		if got := ks.resolve(screenHelp, k); got != want {
 			t.Errorf("ヘルプの %q: got %v, want %v", k, got, want)
+		}
+	}
+}
+
+func TestResolveHomeKeys(t *testing.T) {
+	// ホームでは j/k・Enter と、項目に依らない操作だけ（決定事項 46）
+	tests := []struct {
+		keys []string
+		want action
+	}{
+		{[]string{"j"}, actDown}, {[]string{"down"}, actDown},
+		{[]string{"k"}, actUp}, {[]string{"up"}, actUp},
+		{[]string{"enter"}, actOpen}, {[]string{"o"}, actOpen},
+		{[]string{"c"}, actCreate}, {[]string{"z"}, actUndo},
+		{[]string{"?"}, actHelp}, {[]string{"q"}, actQuit}, {[]string{"ctrl+c"}, actQuit},
+		{[]string{"g", "i"}, actGoOpen}, {[]string{"g", "a"}, actGoAll},
+		{[]string{"g", "d"}, actGoDone}, {[]string{"g", "t"}, actGoDeleted}, {[]string{"g", "l"}, actHome},
+		{[]string{"h"}, actNone},
+	}
+	for _, tt := range tests {
+		var ks keyState
+		var got action
+		for _, k := range tt.keys {
+			got = ks.resolve(screenHome, k)
+		}
+		if got != tt.want {
+			t.Errorf("%v: got %v, want %v", tt.keys, got, tt.want)
+		}
+	}
+	for _, k := range []string{"e", "#", "s", "l", "b", "x", "+", "-", "S", "E", "/", "*", "u"} {
+		var ks keyState
+		if got := ks.resolve(screenHome, k); got != actNone {
+			t.Errorf("ホームの %q は何もしない: got %v", k, got)
 		}
 	}
 }

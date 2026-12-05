@@ -23,7 +23,7 @@ const (
 	actGoAll
 	actGoDone
 	actGoDeleted
-	actGoTag
+	actHome
 	actUndo
 	actHelp
 	actPriUp
@@ -35,7 +35,7 @@ const (
 
 var actionNames = [...]string{
 	"none", "down", "up", "open", "back", "create", "done", "delete", "star", "label", "due",
-	"select", "selectAll", "selectNone", "search", "goOpen", "goAll", "goDone", "goDeleted", "goTag",
+	"select", "selectAll", "selectNone", "search", "goOpen", "goAll", "goDone", "goDeleted", "home",
 	"undo", "help", "priUp", "priDown", "sort", "editBody", "quit",
 }
 
@@ -48,6 +48,7 @@ const (
 	screenList screen = iota
 	screenDetail
 	screenHelp
+	screenHome
 )
 
 var listKeys = map[string]action{
@@ -55,12 +56,12 @@ var listKeys = map[string]action{
 	"o": actOpen, "enter": actOpen, "c": actCreate, "e": actDone, "#": actDelete,
 	"s": actStar, "l": actLabel, "b": actDue, "x": actSelect, "/": actSearch,
 	"z": actUndo, "?": actHelp, "+": actPriUp, "-": actPriDown, "S": actSort,
-	"E": actEditBody, "q": actQuit, "ctrl+c": actQuit,
+	"E": actEditBody, "q": actQuit, "ctrl+c": actQuit, "h": actHome,
 }
 
 // 2打鍵の操作。1打鍵目 → 2打鍵目 → 操作。
 var prefixKeys = map[string]map[string]action{
-	"g": {"i": actGoOpen, "a": actGoAll, "d": actGoDone, "t": actGoDeleted, "l": actGoTag},
+	"g": {"i": actGoOpen, "a": actGoAll, "d": actGoDone, "t": actGoDeleted, "l": actHome},
 	"*": {"a": actSelectAll, "n": actSelectNone},
 }
 
@@ -70,6 +71,13 @@ var detailKeys = map[string]action{
 	"+": actPriUp, "-": actPriDown, "E": actEditBody, "z": actUndo,
 	"u": actBack, "esc": actBack, "?": actHelp, "q": actQuit, "ctrl+c": actQuit,
 	"enter": actEditBody, // 一覧の Enter で詳細、詳細の Enter で本文の編集（決定事項 45）
+	"h":     actHome,
+}
+
+// ホームで使えるキー。項目に依らない操作だけ（決定事項 46）。2打鍵は g だけ。
+var homeKeys = map[string]action{
+	"j": actDown, "down": actDown, "k": actUp, "up": actUp, "enter": actOpen, "o": actOpen,
+	"c": actCreate, "z": actUndo, "?": actHelp, "q": actQuit, "ctrl+c": actQuit,
 }
 
 var helpKeys = map[string]action{
@@ -98,9 +106,12 @@ func (ks *keyState) resolve(s screen, key string) action {
 		}
 		return prefixKeys[p][key]
 	}
-	if _, ok := prefixKeys[key]; ok {
+	if _, ok := prefixKeys[key]; ok && (s == screenList || key == "g") {
 		ks.prefix = key
 		return actNone
+	}
+	if s == screenHome {
+		return homeKeys[key]
 	}
 	return listKeys[key]
 }

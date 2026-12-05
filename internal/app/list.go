@@ -13,6 +13,7 @@ import (
 type ListParams struct {
 	Status  string // open（既定）/ done / deleted / all。deleted 以外は削除済みを含めない
 	Tag     string // 登録済みのタグ名
+	NoTag   bool   // タグが1つも付いていないものだけ（TUI のホームの「タグなし」）。Tag とは同時に使えない
 	Query   string // タイトル・本文・source を大文字小文字を区別せずに部分一致で探す
 	Due     string // today / week（期限切れ＋今日〜6日後）/ overdue
 	Star    bool   // スター付きだけ
@@ -61,6 +62,9 @@ func (a *App) list(p ListParams) ([]*model.Item, *store.DB, error) {
 	if err := checkChoice("並び順", p.Sort, SortKeys); err != nil {
 		return nil, nil, err
 	}
+	if p.NoTag && p.Tag != "" {
+		return nil, nil, inputf("タグでの絞り込みと「タグなし」は同時に指定できません")
+	}
 	db, err := a.load()
 	if err != nil {
 		return nil, nil, err
@@ -97,6 +101,9 @@ func (a *App) list(p ListParams) ([]*model.Item, *store.DB, error) {
 			}
 		}
 		if p.Tag != "" && !slices.Contains(it.Tags, p.Tag) {
+			continue
+		}
+		if p.NoTag && len(it.Tags) > 0 {
 			continue
 		}
 		if p.Star && !it.Star {

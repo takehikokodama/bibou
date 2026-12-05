@@ -68,9 +68,9 @@ func (m *Model) View() tea.View {
 	case modeCreate:
 		body = m.viewForm()
 	case modeLabel:
-		body = m.viewPicker("タグの付け外し（スペースで切り替え、Enter で反映、Esc で取り消し）", true)
-	case modeTagFilter:
-		body = m.viewPicker("絞り込むタグ（Enter で選ぶ、Esc で取り消し）", false)
+		body = m.viewPicker("タグの付け外し（スペースで切り替え、Enter で反映、Esc で取り消し）")
+	case modeHome:
+		body = m.viewHome()
 	default:
 		body = m.viewList()
 	}
@@ -98,6 +98,9 @@ func (m *Model) footer() []string {
 }
 
 func (m *Model) statusLine() string {
+	if m.mode == modeHome || m.mode == modeCreate && m.formReturn == modeHome {
+		return m.fillStatus(" ホーム | Enter で開く | h でいつでもホームへ | ? でキー一覧")
+	}
 	parts := []string{kindNames[m.kind]}
 	if m.kind == kindTag {
 		parts[0] = "タグ: " + m.tag
@@ -110,7 +113,11 @@ func (m *Model) statusLine() string {
 		parts = append(parts, "検索: "+m.query)
 	}
 	parts = append(parts, "? でキー一覧")
-	s := " " + strings.Join(parts, " | ")
+	return m.fillStatus(" " + strings.Join(parts, " | "))
+}
+
+// fillStatus は状態行を画面の幅いっぱいに反転表示する。
+func (m *Model) fillStatus(s string) string {
 	s = truncate(s, m.width)
 	if pad := m.width - displayWidth(s); pad > 0 {
 		s += strings.Repeat(" ", pad)
@@ -333,7 +340,7 @@ var helpRows = [][2]string{
 	{"g → a", "すべての一覧へ"},
 	{"g → d", "完了一覧へ"},
 	{"g → t", "削除済み一覧へ"},
-	{"g → l", "タグで絞り込み"},
+	{"h / g → l", "ホーム（すべて・タグ・タグなしから一覧を選ぶ）"},
 	{"z", "直前の操作を元に戻す"},
 	{"+ / -", "優先度を上げる／下げる"},
 	{"S", "並び順を切り替える"},
@@ -374,23 +381,17 @@ func (m *Model) viewForm() string {
 	return m.layout(lines)
 }
 
-func (m *Model) viewPicker(title string, states bool) string {
+func (m *Model) viewPicker(title string) string {
 	lines := []string{styleBold.Render(truncate(title, m.width)), ""}
 	p := &m.picker
 	for i, tg := range p.tags {
-		s := "  "
-		if states {
-			s += stateMark(p.states[i]) + " "
-		}
-		s += tg.Name
+		s := "  " + stateMark(p.states[i]) + " " + tg.Name
 		if tg.Description != "" {
 			s += "  " + tg.Description
 		}
 		s = truncate(s, m.width)
 		if i == p.cursor {
 			s = styleCursor.Render(s)
-		} else if c := tagColor(tg.Color); c != nil && !states {
-			s = lipgloss.NewStyle().Foreground(c).Render(s)
 		}
 		lines = append(lines, s)
 	}

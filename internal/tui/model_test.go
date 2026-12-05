@@ -50,7 +50,17 @@ func newEnv(t *testing.T, items ...app.AddParams) *env {
 		t.Fatal(err)
 	}
 	m.width, m.height = 100, 30
-	return &env{t: t, app: a, m: m}
+	e := &env{t: t, app: a, m: m}
+	e.press("enter") // 起動するとホームが開くので、「すべて」（未完了の一覧）を開く
+	return e
+}
+
+// newEnvAtHome は newEnv と同じだが、ホームを開いたままにする。
+func newEnvAtHome(t *testing.T, items ...app.AddParams) *env {
+	t.Helper()
+	e := newEnv(t, items...)
+	e.press("h")
+	return e
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -329,22 +339,131 @@ func TestSearchFiltersLive(t *testing.T) {
 	e.wantIDs(1, 2, 3)
 }
 
-func TestTagFilter(t *testing.T) {
-	e := newEnv(t,
+func TestHomeMenu(t *testing.T) {
+	// 起動するとホーム。すべて・各タグ（名前順）・タグなしを、未完了の件数付きで出す（決定事項 46）
+	e := newEnvAtHome(t,
 		app.AddParams{Title: "a", Tags: []string{"work"}},
 		app.AddParams{Title: "b", Tags: []string{"home"}},
 		app.AddParams{Title: "c", Tags: []string{"work"}},
+		app.AddParams{Title: "d"},
+		app.AddParams{Title: "e"},
 	)
-	e.app.Done(3)
-	e.press("g", "l")
-	if e.m.mode != modeTagFilter {
-		t.Fatal("タグの選択が開かない")
+	e.app.Done(3, 5)
+	e.m.Update(reloadMsg{})
+	if e.m.mode != modeHome {
+		t.Fatalf("mode = %v", e.m.mode)
 	}
-	// タグは名前順（home, meeting, work）
-	e.press("j", "j", "enter")
-	e.wantIDs(1) // 未完了だけ
-	if !strings.Contains(e.view(), "work") {
+	v := e.view()
+	want := []string{"すべて", "home", "meeting", "work", "タグなし"}
+	last := -1
+	for _, w := range want {
+		i := strings.Index(v, w)
+		if i < 0 || i < last {
+			t.Fatalf("ホームに %q がない、または順番が違う:\n%s", w, v)
+		}
+		last = i
+	}
+	counts := map[string]int{}
+	for _, en := range e.m.home {
+		counts[en.label] = en.count
+	}
+	wantCounts := map[string]int{"すべて": 3, "home": 1, "meeting": 0, "work": 1, "タグなし": 1}
+	for k, n := range wantCounts {
+		if counts[k] != n {
+			t.Errorf("%s の件数 = %d, want %d", k, counts[k], n)
+		}
+	}
+
+	// work を開くと、work の付いた未完了だけ
+	e.press("j", "j", "j", "enter")
+	if e.m.mode != modeList {
+		t.Fatal("一覧が開かない")
+	}
+	e.wantIDs(1)
+	if !strings.Contains(e.view(), "タグ: work") {
 		t.Error("状態行にタグ名が出ない")
+	}
+
+	// h でホームに戻る。カーソルは前に選んだところのまま
+	e.press("h")
+	if e.m.mode != modeHome || e.m.homeCursor != 3 {
+		t.Errorf("mode=%v homeCursor=%d", e.m.mode, e.m.homeCursor)
+	}
+
+	// タグなし
+	e.press("j", "enter")
+	e.wantIDs(4)
+	if !strings.Contains(e.view(), "タグなし") {
+		t.Error("状態行に「タグなし」が出ない")
+	}
+
+	// すべて = 未完了の一覧
+	e.press("h", "k", "k", "k", "k", "enter")
+	e.wantIDs(1, 2, 4)
+}
+
+func TestHomeKeyFromAnywhere(t *testing.T) {
+	e := newEnv(t, titles("a", "b")...)
+	// 検索と選択を解除してホームへ
+	e.press("x", "/")
+	e.typeText("a")
+	e.press("enter", "h")
+	if e.m.mode != modeHome || e.m.query != "" || len(e.m.selected) != 0 {
+		t.Errorf("mode=%v query=%q selected=%v", e.m.mode, e.m.query, e.m.selected)
+	}
+	// 詳細画面から
+	e.press("enter", "enter")
+	if e.m.mode != modeDetail {
+		t.Fatal("詳細が開かない")
+	}
+	e.press("h")
+	if e.m.mode != modeHome {
+		t.Error("詳細画面から h でホームに戻らない")
+	}
+	// g → l もホーム
+	e.press("enter", "g", "l")
+	if e.m.mode != modeHome {
+		t.Error("g → l でホームが開かない")
+	}
+}
+
+func TestHomeGlobalKeys(t *testing.T) {
+	e := newEnvAtHome(t, titles("a")...)
+	e.app.Done(1)
+	// g → d で完了一覧へ
+	e.press("g", "d")
+	if e.m.mode != modeList || e.m.kind != kindDone {
+		t.Errorf("mode=%v kind=%v", e.m.mode, e.m.kind)
+	}
+	// 項目の操作はホームでは何もしない
+	e.press("h", "e", "#", "s", "x")
+	if e.m.mode != modeHome || e.get(1).Status != model.StatusDone || e.get(1).Deleted() {
+		t.Error("ホームで項目の操作をした")
+	}
+	// c で作成し、ホームに戻る。件数が増える
+	e.press("c")
+	e.typeText("新しい項目")
+	e.press("enter")
+	if e.m.mode != modeHome || e.m.home[0].count != 1 {
+		t.Errorf("作成後はホームに戻り、件数が増える: mode=%v count=%d", e.m.mode, e.m.home[0].count)
+	}
+	// z で作成を戻す
+	e.press("z")
+	if e.m.home[0].count != 0 {
+		t.Errorf("z のあと件数が戻らない: %d", e.m.home[0].count)
+	}
+	// ? と q
+	e.press("?")
+	if e.m.mode != modeHelp {
+		t.Error("ホームで ? が使えない")
+	}
+	e.press("esc")
+	if e.m.mode != modeHome {
+		t.Error("ヘルプを閉じたらホームに戻る")
+	}
+	e.press("q")
+	if !isQuit(e.press("y")) {
+		t.Error("ホームで q → y で終了しない")
 	}
 }
 
