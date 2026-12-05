@@ -18,4 +18,6 @@ First release.
 - Safe concurrent writes: file lock, atomic replace with fsync, one `.bak` generation, unreadable lines moved to `.broken`.
 - TUI with Gmail-like keys: home screen with per-tag lists, item view with scrolling and clickable URLs, creation and edit forms, tag picker, search, sorting, multi-select, multi-step undo, and automatic reload when files change.
 - Claude Code skill in `skills/bibou`, sample data in `examples/`.
+- Stale temporary files left by a killed write are removed by the next write.
+- `bibou edit` can also change tags, priority, due date, star and source.
 - Release builds for linux and darwin (amd64, arm64) with GoReleaser.

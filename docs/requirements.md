@@ -81,7 +81,7 @@ bibouは、todoとメモを1つの「項目」として扱う、個人用の超�
 | `bibou add <タイトル> [-t タグ,...] [-p 0-3] [-d 期限] [-b 本文 / -e]` | 新規作成。`-e` を付けると `$EDITOR` で本文を書ける |
 | `bibou ls [-t タグ] [-q 検索語] [--status open/done/deleted/all] [--due today/week/overdue] [--star] [--sort pri/due/created/title] [-r]` | 一覧表示。既定は未完了のみ、並び順は優先度→期限→作成日。`-r` で逆順 |
 | `bibou show <id>` | 詳細表示 |
-| `bibou edit <id> [--title …] [-b … / -e]` | タイトル・本文の編集 |
+| `bibou edit <id> [--title …] [-b … / -e] [-t タグ,...] [-p 0-3] [-d 期限/none] [--star / --no-star] [--source …]` | 項目の編集。`-t` はタグを置き換える（付け外しは `label`） |
 | `bibou done <id...>` / `bibou reopen <id...>` | 完了にする／未完了に戻す |
 | `bibou pri <id> <0-3>` | 優先度を設定する（0は「なし」） |
 | `bibou due <id> <期限/none>` | 期限を設定する／外す |
@@ -371,3 +371,5 @@ Homebrewやaptへの対応は、初版では行わない。
 | 50 | URLのリンク | 詳細画面のタイトル・本文・sourceにある `http://`・`https://` のURLを、端末のリンク（OSC 8）にする。折り返して2行に分かれたURLも、どちらの部分もURL全体へのリンクになる。文末の句読点と対になっていない閉じ括弧は含めない。一覧ではリンクにしない |
 | 51 | ホームでの Esc | `q` と同じく「終了しますか？ (y/n)」を出す。詳細 → 一覧 → ホーム → 終了と、Esc で1段ずつ戻れる |
 | 52 | モジュールパスと配布物 | モジュールパスは `github.com/takehikokodama/bibou`。Claude Code のスキルと examples/ は英語で書く。`.claude/` はコミットしない |
+| 53 | 残った一時ファイル | 書き込みの途中で強制終了されて残った `items.jsonl.tmp-*`・`tags.jsonl.tmp-*` は、次に書き込むプロセスがロックを取ったときに黙って消す（一時ファイルはロックを持つプロセスしか作らないため、そのとき見つかるものは残骸） |
+| 54 | CLIの `edit` | TUIの `r` と同じフィールドも変えられる。`-t` はタグを置き換え（`-t ""` ですべて外す）、`-p`、`-d`（`none` で外す）、`--star` / `--no-star`（同時指定はエラー）、`--source`（空で外す）。接頭辞は付けない |

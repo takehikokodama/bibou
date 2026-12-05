@@ -269,6 +269,35 @@ func TestUpdateWithoutChangeDoesNotWrite(t *testing.T) {
 	}
 }
 
+// 書き込みの途中で強制終了されたプロセスが残した一時ファイルは、ロックを取ったときに黙って消す（決定事項 53）。
+// ロックを持つプロセスだけが一時ファイルを作るので、ロックを取った時点で見つかるものは残骸。
+func TestUpdateRemovesStaleTempFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ItemsFile, line(1, "a"))
+	stale := []string{ItemsFile + ".tmp-123", TagsFile + ".tmp-456"}
+	for _, name := range stale {
+		writeFile(t, dir, name, "途中まで")
+	}
+	keep := []string{"notes.tmp-1", ItemsFile + ".bak", ItemsFile + ".broken"}
+	for _, name := range keep {
+		writeFile(t, dir, name, "x")
+	}
+	// 何も変えない Update でも消す
+	if _, err := New(dir).Update(func(db *DB) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range stale {
+		if exists(dir, name) {
+			t.Errorf("%s が残っている", name)
+		}
+	}
+	for _, name := range keep {
+		if !exists(dir, name) {
+			t.Errorf("%s まで消えた", name)
+		}
+	}
+}
+
 func TestUpdateFnErrorWritesNothing(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, ItemsFile, line(1, "a"))

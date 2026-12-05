@@ -59,7 +59,7 @@ bibou
 | `bibou add <タイトル> [-t タグ,...] [-p 0-3] [-d 期限] [-b 本文 \| -e]` | 項目を追加する。`-e` を付けるとエディタで本文を書ける |
 | `bibou ls [-t タグ] [-q 検索語] [--status open\|done\|deleted\|all] [--due today\|week\|overdue] [--star] [--sort pri\|due\|created\|title] [-r]` | 一覧を表示する。既定は未完了のみで、優先度→期限→作成日の順 |
 | `bibou show <id>` | 項目を表示する |
-| `bibou edit <id> [--title タイトル] [-b 本文 \| -e]` | タイトル・本文を編集する |
+| `bibou edit <id> [--title タイトル] [-b 本文 \| -e] [-t タグ,...] [-p 0-3] [-d 期限\|none] [--star \| --no-star] [--source 文字列]` | 項目を編集する。`-t` は今のタグを置き換える（`-t ""` ですべて外す）。`--source ""` で source を外す |
 | `bibou done <id...>` / `bibou reopen <id...>` | 完了にする／未完了に戻す |
 | `bibou pri <id> <0-3>` | 優先度を設定する（1=高、2=中、3=低、0=なし） |
 | `bibou due <id> <期限\|none>` | 期限を設定する／外す |

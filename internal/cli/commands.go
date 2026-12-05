@@ -88,11 +88,19 @@ func cmdShow(c *ctx, args []string) error {
 	return nil
 }
 
+// cmdEdit は項目のフィールドを変える。TUI の r と同じフィールドに加えて本文を変えられる（決定事項 54）。
+// -t はタグを置き換える（付け外しは label）。接頭辞は付けない。
 func cmdEdit(c *ctx, args []string) error {
 	fs := newFlags("edit")
 	title := fs.String("title", "", "タイトル")
 	body := fs.StringP("body", "b", "", "本文")
 	useEditor := fs.BoolP("edit", "e", false, "$EDITOR で本文を編集する")
+	tags := fs.StringP("tags", "t", "", "タグ（カンマ区切り。今のタグを置き換える。空ならすべて外す）")
+	pri := fs.IntP("priority", "p", 0, "優先度 0-3")
+	due := fs.StringP("due", "d", "", "期限（none で外す）")
+	star := fs.Bool("star", false, "スターを付ける")
+	noStar := fs.Bool("no-star", false, "スターを外す")
+	source := fs.String("source", "", "source（空なら外す）")
 	rest, help, err := c.parse(fs, args)
 	if help || err != nil {
 		return err
@@ -104,12 +112,36 @@ func cmdEdit(c *ctx, args []string) error {
 	if fs.Changed("body") && *useEditor {
 		return usagef("-b と -e は同時に指定できません")
 	}
+	if *star && *noStar {
+		return usagef("--star と --no-star は同時に指定できません")
+	}
 	var p app.EditParams
+	changed := false
 	if fs.Changed("title") {
-		p.Title = title
+		p.Title, changed = title, true
 	}
 	if fs.Changed("body") {
-		p.Body = body
+		p.Body, changed = body, true
+	}
+	if fs.Changed("tags") {
+		t := splitTags(*tags)
+		if t == nil {
+			t = []string{}
+		}
+		p.Tags, changed = &t, true
+	}
+	if fs.Changed("priority") {
+		p.Priority, changed = pri, true
+	}
+	if fs.Changed("due") {
+		p.Due, changed = due, true
+	}
+	if *star || *noStar {
+		v := *star
+		p.Star, changed = &v, true
+	}
+	if fs.Changed("source") {
+		p.Source, changed = source, true
 	}
 	if *useEditor {
 		it, err := c.app.Get(id)
@@ -120,10 +152,10 @@ func cmdEdit(c *ctx, args []string) error {
 		if err != nil {
 			return err
 		}
-		p.Body = &text
+		p.Body, changed = &text, true
 	}
-	if p.Title == nil && p.Body == nil {
-		return usagef("変更する内容を指定してください（--title、-b、-e）")
+	if !changed {
+		return usagef("変更する内容を指定してください（--title、-b、-e、-t、-p、-d、--star、--no-star、--source）")
 	}
 	r, err := c.app.Edit(id, p)
 	if err != nil {

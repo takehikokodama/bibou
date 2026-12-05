@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -310,6 +311,7 @@ func (s *Store) Update(fn func(*DB) error) (*DB, error) {
 		return nil, err
 	}
 	defer unlock()
+	s.removeStaleTemps()
 
 	db, err := s.Load()
 	if err != nil {
@@ -403,6 +405,22 @@ func encodeLines[T any](vs []*T) ([]byte, error) {
 		buf.WriteByte('\n')
 	}
 	return buf.Bytes(), nil
+}
+
+// removeStaleTemps は、書き込みの途中で強制終了されたプロセスが残した一時ファイルを消す（決定事項 53）。
+// 一時ファイルはロックを持つプロセスしか作らないので、ロックの中で呼べば、見つかるものはすべて残骸。
+// 消せなくても書き込みには差し支えないので、エラーは無視する。
+func (s *Store) removeStaleTemps() {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, ItemsFile+".tmp-") || strings.HasPrefix(name, TagsFile+".tmp-") {
+			os.Remove(s.path(name))
+		}
+	}
 }
 
 func (s *Store) lock() (unlock func(), err error) {

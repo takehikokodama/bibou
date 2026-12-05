@@ -197,7 +197,8 @@ const usage = `bibou - todo とメモを1つの「項目」として扱う、個
   bibou ls [-t タグ] [-q 検索語] [--status open|done|deleted|all]
            [--due today|week|overdue] [--star] [--sort pri|due|created|title] [-r]
   bibou show <id>
-  bibou edit <id> [--title タイトル] [-b 本文 | -e]
+  bibou edit <id> [--title タイトル] [-b 本文 | -e] [-t タグ,...] [-p 0-3]
+           [-d 期限|none] [--star | --no-star] [--source 文字列]
   bibou done <id...>     / bibou reopen <id...>
   bibou pri <id> <0-3>
   bibou due <id> <期限|none>

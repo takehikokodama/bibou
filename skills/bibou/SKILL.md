@@ -47,7 +47,7 @@ Read each tag's `description`: it explains what the tag is for, so you can choos
 | Set or clear the due date | `bibou due <id> <date or none> --json` |
 | Mark done / reopen | `bibou done <id...> --json` / `bibou reopen <id...> --json` |
 | Add / remove tags | `bibou label <id> +tag -tag --json` |
-| Edit title or body | `bibou edit <id> --title "<title>" -b "<body>" --json` |
+| Edit several fields at once | `bibou edit <id> --title "<title>" -b "<body>" -t tag1,tag2 -p 0-3 -d <due or none> --star\|--no-star --source "<text>" --json` (give only the fields to change; `-t` replaces all tags) |
 | Move to trash / restore | `bibou rm <id...> --json` / `bibou restore <id...> --json` |
 | Create a tag (after the user agrees) | `bibou tag create <name> -d "<description>" --color <color> --json` |
 

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"github.com/takehikokodama/bibou/internal/app"
 	"os"
 	"path/filepath"
@@ -387,6 +388,44 @@ func TestEdit(t *testing.T) {
 	wantCode(t, e.run("edit", "1"), 1, "--title")
 	wantCode(t, e.run("edit", "99", "--title", "x"), 1, "99")
 	wantCode(t, e.run("edit", "1", "-b", "x", "-e"), 1, "-e")
+}
+
+// edit でも TUI の r と同じフィールドを変えられる（決定事項 54）。
+func TestEditFields(t *testing.T) {
+	e := newEnv(t)
+	e.mustRun("tag", "create", "work")
+	e.mustRun("tag", "create", "idea")
+	e.mustRun("tag", "create", "meeting", "--prefix", "{date} ")
+	e.mustRun("add", "x", "-t", "work")
+
+	// -t はタグを置き換える。接頭辞は付けない
+	m := parseObject(t, e.mustRun("edit", "1", "-t", "idea,meeting", "-p", "2", "-d", "+3d",
+		"--star", "--source", "notes/a.md", "--json"))
+	if m["title"] != "x" {
+		t.Errorf("title = %v（接頭辞を付けないこと）", m["title"])
+	}
+	if fmt.Sprint(m["tags"]) != "[idea meeting]" || m["priority"] != float64(2) || m["due"] != "2026-12-07" ||
+		m["star"] != true || m["source"] != "notes/a.md" {
+		t.Errorf("got %v", m)
+	}
+
+	// 外す：-t "" でタグをすべて、-d none で期限、--no-star でスター、--source "" で source
+	m = parseObject(t, e.mustRun("edit", "1", "-t", "", "-d", "none", "--no-star", "--source", "", "-p", "0", "--json"))
+	if fmt.Sprint(m["tags"]) != "[]" || m["due"] != nil || m["star"] != false || m["source"] != "" || m["priority"] != float64(0) {
+		t.Errorf("got %v", m)
+	}
+
+	// テキストの出力
+	if out := e.mustRun("edit", "1", "--star"); !strings.Contains(out, "x") {
+		t.Errorf("out = %q", out)
+	}
+
+	wantCode(t, e.run("edit", "1", "-t", "wrk"), 1, "work")
+	wantCode(t, e.run("edit", "1", "-p", "5"), 1, "優先度")
+	wantCode(t, e.run("edit", "1", "-d", "13/40"), 1, "13/40")
+	wantCode(t, e.run("edit", "1", "--star", "--no-star"), 1, "--no-star")
+	// 何も指定しないときのエラーに新しいオプションも挙げる
+	wantCode(t, e.run("edit", "1"), 1, "-t")
 }
 
 func TestMultiIDCommands(t *testing.T) {

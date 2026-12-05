@@ -61,7 +61,7 @@ bibou
 | `bibou add <title> [-t tag,...] [-p 0-3] [-d due] [-b body \| -e]` | Add an item. `-e` writes the body in your editor |
 | `bibou ls [-t tag] [-q text] [--status open\|done\|deleted\|all] [--due today\|week\|overdue] [--star] [--sort pri\|due\|created\|title] [-r]` | List items. Open items only by default, sorted by priority, then due date, then creation date |
 | `bibou show <id>` | Show an item |
-| `bibou edit <id> [--title title] [-b body \| -e]` | Edit the title or the body |
+| `bibou edit <id> [--title title] [-b body \| -e] [-t tag,...] [-p 0-3] [-d due\|none] [--star \| --no-star] [--source text]` | Edit an item. `-t` replaces all tags (`-t ""` removes them); `--source ""` clears the source |
 | `bibou done <id...>` / `bibou reopen <id...>` | Mark done / reopen |
 | `bibou pri <id> <0-3>` | Set the priority (1 = high, 2 = medium, 3 = low, 0 = none) |
 | `bibou due <id> <due\|none>` | Set or clear the due date |
