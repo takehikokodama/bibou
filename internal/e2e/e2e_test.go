@@ -161,3 +161,16 @@ func TestKillDuringWrite(t *testing.T) {
 		t.Errorf("件数 = %d, want %d", len(db.Items), want+1)
 	}
 }
+
+func TestNoSlowInitDependencies(t *testing.T) {
+	// atotto/clipboard は初期化で PATH を探し回り、WSL では起動が約120ms遅くなる（bubbles の textinput が取り込む）
+	out, err := exec.Command("go", "list", "-deps", "github.com/example/bibou").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range strings.Fields(string(out)) {
+		if strings.HasPrefix(dep, "github.com/atotto/clipboard") || strings.HasPrefix(dep, "charm.land/bubbles") {
+			t.Errorf("起動を遅くする依存がある: %s", dep)
+		}
+	}
+}

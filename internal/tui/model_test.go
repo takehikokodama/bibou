@@ -1,0 +1,646 @@
+package tui
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/example/bibou/internal/app"
+	"github.com/example/bibou/internal/model"
+	"github.com/example/bibou/internal/store"
+)
+
+var loc = time.FixedZone("TEST", 9*60*60)
+
+// 2026-12-04 は金曜日
+var baseTime = time.Date(2026, 12, 4, 21, 0, 0, 0, loc)
+
+type env struct {
+	t   *testing.T
+	app *app.App
+	m   *Model
+}
+
+// newEnv は一時ディレクトリにタグと項目を作り、TUI のモデルを作る。
+// 項目は title の順に id 1, 2, 3, ... になる。
+func newEnv(t *testing.T, items ...app.AddParams) *env {
+	t.Helper()
+	dir := t.TempDir()
+	a := app.New(store.New(dir))
+	a.Now = func() time.Time { return baseTime }
+	for _, name := range []string{"work", "home"} {
+		if _, err := a.TagCreate(name, app.TagParams{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.TagCreate("meeting", app.TagParams{Prefix: ptr("{date} ")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range items {
+		if _, err := a.Add(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := newModel(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.width, m.height = 100, 30
+	return &env{t: t, app: a, m: m}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func keyMsg(s string) tea.KeyPressMsg {
+	switch s {
+	case "enter":
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "esc":
+		return tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "tab":
+		return tea.KeyPressMsg{Code: tea.KeyTab}
+	case "space":
+		return tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	case "backspace":
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
+	case "down":
+		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "up":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	case "ctrl+c":
+		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	case "ctrl+e":
+		return tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl}
+	}
+	r := []rune(s)[0]
+	return tea.KeyPressMsg{Code: r, Text: s}
+}
+
+// press はキーを順に送り、最後のキーで返ったコマンドを返す。
+func (e *env) press(keys ...string) tea.Cmd {
+	e.t.Helper()
+	var cmd tea.Cmd
+	for _, k := range keys {
+		_, cmd = e.m.Update(keyMsg(k))
+	}
+	return cmd
+}
+
+// typeText は文字を1つずつ入力する。
+func (e *env) typeText(s string) {
+	for _, r := range s {
+		e.m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+func (e *env) visibleIDs() []int64 {
+	out := []int64{}
+	for _, it := range e.m.items {
+		out = append(out, it.ID)
+	}
+	return out
+}
+
+func (e *env) wantIDs(want ...int64) {
+	e.t.Helper()
+	if got := e.visibleIDs(); !slices.Equal(got, want) {
+		e.t.Errorf("一覧の id = %v, want %v", got, want)
+	}
+}
+
+func (e *env) get(id int64) *model.Item {
+	e.t.Helper()
+	it, err := e.app.Get(id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return it
+}
+
+func (e *env) cursorID() int64 {
+	if it := e.m.current(); it != nil {
+		return it.ID
+	}
+	return 0
+}
+
+func (e *env) view() string { return e.m.View().Content }
+
+func titles(ts ...string) []app.AddParams {
+	var ps []app.AddParams
+	for _, s := range ts {
+		ps = append(ps, app.AddParams{Title: s})
+	}
+	return ps
+}
+
+func TestListShowsOpenItemsInDefaultOrder(t *testing.T) {
+	e := newEnv(t,
+		app.AddParams{Title: "a", Priority: 0},
+		app.AddParams{Title: "b", Priority: 1},
+		app.AddParams{Title: "c", Priority: 2},
+	)
+	e.wantIDs(2, 3, 1)
+	v := e.view()
+	for _, s := range []string{"未完了", "優先度", "3件"} {
+		if !strings.Contains(v, s) {
+			t.Errorf("状態行に %q がない:\n%s", s, v)
+		}
+	}
+}
+
+func TestMoveCursor(t *testing.T) {
+	e := newEnv(t, titles("a", "b", "c")...)
+	if e.cursorID() != 1 {
+		t.Fatalf("最初のカーソルは先頭: %d", e.cursorID())
+	}
+	e.press("j", "j", "j")
+	if e.cursorID() != 3 {
+		t.Errorf("末尾で止まる: %d", e.cursorID())
+	}
+	e.press("k", "up", "k")
+	if e.cursorID() != 1 {
+		t.Errorf("先頭で止まる: %d", e.cursorID())
+	}
+}
+
+func TestDoneRemovesFromOpenListAndUndo(t *testing.T) {
+	e := newEnv(t, titles("a", "b", "c")...)
+	e.press("j", "e") // b を完了
+	if e.get(2).Status != model.StatusDone {
+		t.Fatal("完了になっていない")
+	}
+	e.wantIDs(1, 3)
+	if e.cursorID() != 3 {
+		t.Errorf("カーソルは次の項目へ: %d", e.cursorID())
+	}
+	e.press("z")
+	if e.get(2).Status != model.StatusOpen {
+		t.Fatal("z で戻らない")
+	}
+	e.wantIDs(1, 2, 3)
+}
+
+func TestUndoMultipleSteps(t *testing.T) {
+	e := newEnv(t, titles("a", "b")...)
+	e.press("s", "+", "e")
+	e.press("z", "z", "z")
+	it := e.get(1)
+	if it.Star || it.Priority != 0 || it.Status != model.StatusOpen {
+		t.Errorf("3回の z で3つとも戻る: %+v", it)
+	}
+	e.press("z") // 戻すものがなければ何もしない
+	if !strings.Contains(e.m.message, "元に戻す操作はありません") {
+		t.Errorf("message = %q", e.m.message)
+	}
+}
+
+func TestDoneListReopens(t *testing.T) {
+	e := newEnv(t, titles("a", "b")...)
+	e.app.Done(1, 2)
+	e.press("g", "d")
+	e.wantIDs(1, 2)
+	if !strings.Contains(e.view(), "完了") {
+		t.Error("状態行が完了一覧になっていない")
+	}
+	e.press("e")
+	if e.get(1).Status != model.StatusOpen {
+		t.Error("完了一覧の e は未完了に戻す")
+	}
+	e.wantIDs(2)
+}
+
+func TestAllListTogglesPerItem(t *testing.T) {
+	e := newEnv(t, titles("a", "b")...)
+	e.app.Done(2)
+	e.press("g", "a")
+	e.wantIDs(1, 2)
+	e.press("*", "a", "e")
+	if e.get(1).Status != model.StatusDone || e.get(2).Status != model.StatusOpen {
+		t.Error("すべての一覧では項目ごとに切り替える")
+	}
+}
+
+func TestDeleteAndRestore(t *testing.T) {
+	e := newEnv(t, titles("a", "b")...)
+	e.press("#")
+	if !e.get(1).Deleted() {
+		t.Fatal("削除の印が付かない")
+	}
+	e.wantIDs(2)
+	e.press("g", "t")
+	e.wantIDs(1)
+	e.press("#") // 削除済み一覧では復元
+	if e.get(1).Deleted() {
+		t.Error("削除済み一覧の # は復元する")
+	}
+	e.wantIDs()
+}
+
+func TestSelectionAppliesAndClears(t *testing.T) {
+	e := newEnv(t, titles("a", "b", "c")...)
+	e.press("x", "j", "j", "x") // a と c を選ぶ
+	if !strings.Contains(e.view(), "2件選択") {
+		t.Errorf("選択の件数が出ない:\n%s", e.view())
+	}
+	e.press("e")
+	if e.get(1).Status != model.StatusDone || e.get(2).Status != model.StatusOpen || e.get(3).Status != model.StatusDone {
+		t.Error("選択した項目だけが完了になる")
+	}
+	if len(e.m.selected) != 0 {
+		t.Error("操作のあとは選択を解除する")
+	}
+	e.press("z")
+	if e.get(1).Status != model.StatusOpen || e.get(3).Status != model.StatusOpen {
+		t.Error("1回の z でまとめて戻る")
+	}
+
+	e.press("*", "a")
+	if len(e.m.selected) != 3 {
+		t.Errorf("すべて選択: %d", len(e.m.selected))
+	}
+	e.press("*", "n")
+	if len(e.m.selected) != 0 {
+		t.Error("選択解除")
+	}
+	e.press("x", "x")
+	if len(e.m.selected) != 0 {
+		t.Error("x をもう一度押すと選択が外れる")
+	}
+}
+
+func TestStarAndPriority(t *testing.T) {
+	e := newEnv(t, app.AddParams{Title: "a"}, app.AddParams{Title: "b", Star: true})
+	e.press("*", "a", "s")
+	if !e.get(1).Star || !e.get(2).Star {
+		t.Error("混ざっていれば全件に付く")
+	}
+	e.press("+", "+")
+	if e.get(1).Priority != 2 {
+		t.Errorf("+ を2回: %d", e.get(1).Priority)
+	}
+	e.press("-", "-", "-")
+	if e.get(1).Priority != 0 {
+		t.Errorf("- で なし まで下がる: %d", e.get(1).Priority)
+	}
+}
+
+func TestSortCycles(t *testing.T) {
+	e := newEnv(t,
+		app.AddParams{Title: "b", Priority: 1, Due: "2026-12-20"},
+		app.AddParams{Title: "a", Priority: 2, Due: "2026-12-10"},
+	)
+	e.wantIDs(1, 2)
+	e.press("S")
+	if !strings.Contains(e.view(), "期限") {
+		t.Error("並び順が期限になっていない")
+	}
+	e.wantIDs(2, 1)
+	e.press("S", "S")
+	if !strings.Contains(e.view(), "タイトル") {
+		t.Error("並び順がタイトルになっていない")
+	}
+	e.wantIDs(2, 1)
+	e.press("S")
+	e.wantIDs(1, 2)
+}
+
+func TestSearchFiltersLive(t *testing.T) {
+	e := newEnv(t, app.AddParams{Title: "見積もり"}, app.AddParams{Title: "資料", Body: "見積もりを添付"}, app.AddParams{Title: "週報"})
+	e.press("/")
+	e.typeText("見積")
+	e.wantIDs(1, 2)
+	e.press("enter")
+	e.wantIDs(1, 2)
+	if !strings.Contains(e.view(), "見積") {
+		t.Error("状態行に検索語が出ない")
+	}
+	// 確定したあとも絞り込みは残り、j/k などの操作ができる
+	e.press("j")
+	if e.cursorID() != 2 {
+		t.Errorf("cursor = %d", e.cursorID())
+	}
+	// もう一度 / を押して Esc で解除
+	e.press("/", "esc")
+	e.wantIDs(1, 2, 3)
+}
+
+func TestTagFilter(t *testing.T) {
+	e := newEnv(t,
+		app.AddParams{Title: "a", Tags: []string{"work"}},
+		app.AddParams{Title: "b", Tags: []string{"home"}},
+		app.AddParams{Title: "c", Tags: []string{"work"}},
+	)
+	e.app.Done(3)
+	e.press("g", "l")
+	if e.m.mode != modeTagFilter {
+		t.Fatal("タグの選択が開かない")
+	}
+	// タグは名前順（home, meeting, work）
+	e.press("j", "j", "enter")
+	e.wantIDs(1) // 未完了だけ
+	if !strings.Contains(e.view(), "work") {
+		t.Error("状態行にタグ名が出ない")
+	}
+}
+
+func TestLabelPickerThreeStates(t *testing.T) {
+	e := newEnv(t,
+		app.AddParams{Title: "a", Tags: []string{"work"}},
+		app.AddParams{Title: "b", Tags: []string{"work", "home"}},
+	)
+	e.press("*", "a", "l")
+	if e.m.mode != modeLabel {
+		t.Fatal("タグの付け外しが開かない")
+	}
+	v := e.view()
+	// home は一部、meeting はなし、work は全件
+	for _, s := range []string{"[-] home", "[ ] meeting", "[x] work"} {
+		if !strings.Contains(v, s) {
+			t.Errorf("%q がない:\n%s", s, v)
+		}
+	}
+	// meeting を付け、work を外す。home は [-] のまま触れない
+	e.press("j", "space", "j", "space", "enter")
+	a, b := e.get(1), e.get(2)
+	if !slices.Equal(a.Tags, []string{"meeting"}) || !slices.Equal(b.Tags, []string{"home", "meeting"}) {
+		t.Errorf("a=%v b=%v", a.Tags, b.Tags)
+	}
+	if a.Title != "a" {
+		t.Error("label では接頭辞を付けない")
+	}
+
+	// [-] は [x] → [ ] → [-] と巡る
+	e.press("*", "a", "l")
+	e.press("space")
+	if !strings.Contains(e.view(), "[x] home") {
+		t.Error("[-] の次は [x]")
+	}
+	e.press("space")
+	if !strings.Contains(e.view(), "[ ] home") {
+		t.Error("[x] の次は [ ]")
+	}
+	e.press("space")
+	if !strings.Contains(e.view(), "[-] home") {
+		t.Error("[ ] の次は [-] に戻る")
+	}
+	e.press("esc")
+	if e.m.mode != modeList || !slices.Equal(e.get(2).Tags, []string{"home", "meeting"}) {
+		t.Error("Esc では何も変えない")
+	}
+}
+
+func TestDue(t *testing.T) {
+	e := newEnv(t, titles("a")...)
+	e.press("b")
+	e.typeText("+3d")
+	e.press("enter")
+	if got := e.get(1).Due; got != "2026-12-07" {
+		t.Errorf("due = %q", got)
+	}
+	e.press("b")
+	e.typeText("13/40")
+	e.press("enter")
+	if e.m.mode != modeDue || e.m.message == "" {
+		t.Error("不正な期限なら入力欄に残ってエラーを出す")
+	}
+	e.press("esc")
+	e.press("b")
+	e.typeText("none")
+	e.press("enter")
+	if got := e.get(1).Due; got != "" {
+		t.Errorf("none で外れる: %q", got)
+	}
+}
+
+func TestCreateWithPrefix(t *testing.T) {
+	e := newEnv(t)
+	e.press("c")
+	if e.m.mode != modeCreate {
+		t.Fatal("新規作成が開かない")
+	}
+	e.typeText("定例")
+	e.press("down")
+	e.typeText("mee")
+	e.press("tab") // 補完
+	e.press("down")
+	e.typeText("1")
+	e.press("down")
+	e.typeText("tomorrow")
+	e.press("enter")
+	if e.m.mode != modeList {
+		t.Fatalf("作成後は一覧に戻る: mode=%v message=%q", e.m.mode, e.m.message)
+	}
+	it := e.get(1)
+	if it.Title != "2026-12-04 定例" || !slices.Equal(it.Tags, []string{"meeting"}) || it.Priority != 1 || it.Due != "2026-12-05" {
+		t.Errorf("作成された項目: %+v", it)
+	}
+	e.press("z")
+	if !e.get(1).Deleted() {
+		t.Error("新規作成を戻すと削除の印が付く")
+	}
+}
+
+func TestCreateValidation(t *testing.T) {
+	e := newEnv(t)
+	e.press("c", "down")
+	e.typeText("wrk")
+	e.press("up")
+	e.typeText("x")
+	e.press("enter")
+	if e.m.mode != modeCreate || !strings.Contains(e.m.message, "work") {
+		t.Errorf("未登録のタグは候補付きのエラーで、フォームに残る: mode=%v %q", e.m.mode, e.m.message)
+	}
+	if _, err := e.app.Get(1); err == nil {
+		t.Error("書き込まれた")
+	}
+	e.press("esc")
+	if e.m.mode != modeList {
+		t.Error("Esc で取り消す")
+	}
+}
+
+func TestCreateWithBodyEditor(t *testing.T) {
+	e := newEnv(t)
+	e.m.execEditor = fakeEditor("本文の1行目\n2行目\n")
+	e.press("c")
+	e.typeText("メモ")
+	cmd := e.press("ctrl+e")
+	e.m.Update(cmd())
+	if e.m.mode != modeCreate || !strings.Contains(e.view(), "2行") {
+		t.Errorf("エディタを閉じたらフォームに戻り、本文の行数を出す:\n%s", e.view())
+	}
+	e.press("enter")
+	if it := e.get(1); it.Body != "本文の1行目\n2行目" {
+		t.Errorf("body = %q", it.Body)
+	}
+}
+
+func TestEditBody(t *testing.T) {
+	e := newEnv(t, titles("a")...)
+	e.m.execEditor = fakeEditor("新しい本文\n")
+	cmd := e.press("E")
+	e.m.Update(cmd())
+	if got := e.get(1).Body; got != "新しい本文" {
+		t.Errorf("body = %q", got)
+	}
+	e.press("z")
+	if got := e.get(1).Body; got != "" {
+		t.Errorf("z で戻らない: %q", got)
+	}
+}
+
+// fakeEditor はエディタの代わりに、ファイルを content で上書きする。
+func fakeEditor(content string) func(path string, done func(error) tea.Msg) tea.Cmd {
+	return func(path string, done func(error) tea.Msg) tea.Cmd {
+		return func() tea.Msg {
+			return done(os.WriteFile(path, []byte(content), 0o600))
+		}
+	}
+}
+
+func TestDetailView(t *testing.T) {
+	e := newEnv(t, app.AddParams{Title: "a", Body: "本文です", Source: "notes/mtg/1204.md"}, app.AddParams{Title: "b"})
+	e.press("enter")
+	if e.m.mode != modeDetail {
+		t.Fatal("詳細が開かない")
+	}
+	v := e.view()
+	for _, s := range []string{"a", "本文です", "notes/mtg/1204.md"} {
+		if !strings.Contains(v, s) {
+			t.Errorf("詳細に %q がない", s)
+		}
+	}
+	e.press("s") // スターは詳細画面のまま
+	if !e.get(1).Star || e.m.mode != modeDetail {
+		t.Error("s のあとも詳細画面のまま")
+	}
+	e.press("j") // 詳細画面では j は何もしない
+	e.press("e") // 一覧から外れるので一覧に戻り、次の項目へ
+	if e.m.mode != modeList || e.cursorID() != 2 {
+		t.Errorf("mode=%v cursor=%d", e.m.mode, e.cursorID())
+	}
+	e.press("o", "u")
+	if e.m.mode != modeList {
+		t.Error("u で一覧に戻る")
+	}
+}
+
+func TestHelpAndQuit(t *testing.T) {
+	e := newEnv(t, titles("a")...)
+	e.press("?")
+	if e.m.mode != modeHelp || !strings.Contains(e.view(), "元に戻す") {
+		t.Fatal("ヘルプが開かない")
+	}
+	e.press("esc")
+	if e.m.mode != modeList {
+		t.Error("Esc でヘルプを閉じる")
+	}
+	cmd := e.press("q")
+	if cmd == nil {
+		t.Fatal("q で終了しない")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("q で終了しない")
+	}
+	// 入力欄の中の q は文字
+	e.press("/")
+	e.typeText("q")
+	if e.m.search.Value() != "q" {
+		t.Errorf("検索欄の q は文字: %q", e.m.search.Value())
+	}
+}
+
+func TestReloadKeepsCursorAndSelection(t *testing.T) {
+	e := newEnv(t, titles("b", "c", "d")...)
+	e.press("j", "x") // c を選び、カーソルも c
+	// ほかのプロセス（CLI）が書き込んだ
+	if _, err := e.app.Add(app.AddParams{Title: "a", Priority: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Done(1); err != nil {
+		t.Fatal(err)
+	}
+	e.m.Update(reloadMsg{})
+	e.wantIDs(4, 2, 3)
+	if e.cursorID() != 2 {
+		t.Errorf("カーソルは同じ項目に残る: %d", e.cursorID())
+	}
+	if !e.m.selected[2] || len(e.m.selected) != 1 {
+		t.Errorf("選択も残る: %v", e.m.selected)
+	}
+	// カーソルの項目が消えたら、同じ位置の項目へ
+	if _, err := e.app.Done(2); err != nil {
+		t.Fatal(err)
+	}
+	e.m.Update(reloadMsg{})
+	if e.cursorID() != 3 || len(e.m.selected) != 0 {
+		t.Errorf("cursor=%d selected=%v", e.cursorID(), e.m.selected)
+	}
+}
+
+func TestErrorsShowInStatusLine(t *testing.T) {
+	e := newEnv(t)
+	e.press("e") // 項目がない
+	if e.m.message != "" {
+		t.Errorf("対象がなければ何もしない: %q", e.m.message)
+	}
+}
+
+func TestWindowSize(t *testing.T) {
+	e := newEnv(t, titles(strings.Repeat("長いタイトル", 20))...)
+	e.m.Update(tea.WindowSizeMsg{Width: 40, Height: 10})
+	for _, line := range strings.Split(e.view(), "\n") {
+		if w := displayWidth(line); w > 40 {
+			t.Errorf("画面の幅を超えた行（%d桁）: %q", w, line)
+		}
+	}
+}
+
+func TestScrollKeepsCursorVisible(t *testing.T) {
+	var ps []app.AddParams
+	for i := range 50 {
+		ps = append(ps, app.AddParams{Title: "item" + string(rune('A'+i%26)) + strings.Repeat("x", i/26)})
+	}
+	e := newEnv(t, ps...)
+	e.m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+	for range 30 {
+		e.press("j")
+	}
+	cur := e.m.current().Title
+	if !strings.Contains(e.view(), cur) {
+		t.Errorf("カーソルの項目 %q が画面にない", cur)
+	}
+}
+
+func TestPasteGoesToActiveInput(t *testing.T) {
+	e := newEnv(t, app.AddParams{Title: "見積もり"}, app.AddParams{Title: "週報"})
+	// 一覧では何もしない
+	e.m.Update(tea.PasteMsg{Content: "e"})
+	if e.get(1).Status != model.StatusOpen {
+		t.Fatal("一覧での貼り付けを操作として扱った")
+	}
+	// 検索欄に貼り付けると絞り込む
+	e.press("/")
+	e.m.Update(tea.PasteMsg{Content: "週報"})
+	e.wantIDs(2)
+	e.press("esc")
+	// 新規作成のフォームに貼り付ける
+	e.press("c")
+	e.m.Update(tea.PasteMsg{Content: "貼り付けたタイトル"})
+	e.press("enter")
+	if it := e.get(3); it.Title != "貼り付けたタイトル" {
+		t.Errorf("title = %q", it.Title)
+	}
+	// 期限の入力欄に貼り付ける
+	e.press("b")
+	e.m.Update(tea.PasteMsg{Content: "tomorrow"})
+	e.press("enter")
+	if got := e.get(3).Due; got != "2026-12-05" {
+		t.Errorf("due = %q", got)
+	}
+}

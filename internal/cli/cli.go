@@ -17,6 +17,7 @@ import (
 	"github.com/example/bibou/internal/app"
 	"github.com/example/bibou/internal/model"
 	"github.com/example/bibou/internal/store"
+	"github.com/example/bibou/internal/tui"
 	"github.com/example/bibou/internal/version"
 )
 
@@ -46,6 +47,7 @@ type ctx struct {
 	stdout, stderr io.Writer
 	json           bool
 	app            *app.App
+	dir            string // データディレクトリ
 }
 
 // Run は bibou のコマンドを実行し、終了コードを返す。
@@ -135,9 +137,12 @@ func (c *ctx) openApp() error {
 	a := app.New(store.New(dir))
 	a.Now = now
 	a.Warn = c.warn
-	c.app = a
+	c.app, c.dir = a, dir
 	return nil
 }
+
+// runTUI は TUI を起動する。テストでは差し替える。
+var runTUI = tui.Run
 
 type command func(c *ctx, args []string) error
 
@@ -161,7 +166,10 @@ var commands = map[string]command{
 
 func (c *ctx) dispatch(args []string) error {
 	if len(args) == 0 {
-		return usagef("TUI はまだ実装されていません。bibou help でコマンドの一覧を表示します")
+		if err := c.openApp(); err != nil {
+			return err
+		}
+		return runTUI(c.app, c.dir)
 	}
 	switch args[0] {
 	case "help", "-h", "--help":

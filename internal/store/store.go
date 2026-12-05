@@ -105,6 +105,75 @@ type Store struct {
 
 	// テスト用：一時ファイルを書いたあと、置き換える前に呼ぶ。エラーを返すと書き込みをやめる。
 	beforeRename func(path string) error
+
+	// LoadShared が使い回す、前回の読み込み（または書き込み）の結果と、そのときのファイルの状態。
+	mu         sync.Mutex
+	cache      *DB
+	cacheStamp stamp
+}
+
+// stamp はファイルが変わったかを見分けるための状態（inode・大きさ・更新時刻）。
+// 書き込みは rename で置き換えるので、書き込みのたびに inode が変わる。
+type stamp struct {
+	items, tags fileStamp
+}
+
+type fileStamp struct {
+	exists bool
+	ino    uint64
+	size   int64
+	mtime  int64
+}
+
+func (s *Store) stamp() (stamp, error) {
+	var st stamp
+	for _, f := range []struct {
+		name string
+		fs   *fileStamp
+	}{{ItemsFile, &st.items}, {TagsFile, &st.tags}} {
+		fi, err := os.Stat(s.path(f.name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return st, err
+		}
+		*f.fs = fileStamp{exists: true, size: fi.Size(), mtime: fi.ModTime().UnixNano()}
+		if sys, ok := fi.Sys().(*syscall.Stat_t); ok {
+			f.fs.ino = sys.Ino
+		}
+	}
+	return st, nil
+}
+
+// LoadShared は Load と同じだが、前回から items.jsonl と tags.jsonl が変わっていなければ前回の結果を返す。
+// 返した DB は読むだけに使い、書き換えてはいけない（TUI で、書き込みのたびに読み直すのを省くため）。
+// ファイルが変わったかは inode・大きさ・更新時刻で見分ける。
+func (s *Store) LoadShared() (*DB, error) {
+	st, err := s.stamp()
+	if err != nil {
+		return s.Load()
+	}
+	s.mu.Lock()
+	if s.cache != nil && s.cacheStamp == st {
+		db := s.cache
+		s.mu.Unlock()
+		return db, nil
+	}
+	s.mu.Unlock()
+	// 読み始める前の状態で覚える。読んでいる間に変わっても、次の呼び出しで状態が合わずに読み直す
+	db, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	s.setCache(db, st)
+	return db, nil
+}
+
+func (s *Store) setCache(db *DB, st stamp) {
+	s.mu.Lock()
+	s.cache, s.cacheStamp = db, st
+	s.mu.Unlock()
 }
 
 func New(dir string) *Store {
@@ -259,10 +328,12 @@ func (s *Store) Update(fn func(*DB) error) (*DB, error) {
 	if err != nil {
 		return nil, ioErr("書き出し", err)
 	}
+	written := map[string]bool{}
 	if !bytes.Equal(tags, tagsBefore) {
 		if err := s.replace(TagsFile, tags, db.tags); err != nil {
 			return nil, err
 		}
+		written[TagsFile] = true
 	}
 	if itemsChanged(db) {
 		items, err := encodeItems(db.Items)
@@ -272,6 +343,14 @@ func (s *Store) Update(fn func(*DB) error) (*DB, error) {
 		if err := s.replace(ItemsFile, items, db.items); err != nil {
 			return nil, err
 		}
+		written[ItemsFile] = true
+	}
+	// 書き込んだ内容を LoadShared で使い回す。ロックの中なので、ファイルの状態は書き込んだときのまま。
+	// 書き戻したファイルの壊れた行は .broken に移ったので、その警告は外す。
+	if st, err := s.stamp(); err == nil {
+		c := *db
+		c.Warnings = slices.DeleteFunc(slices.Clone(db.Warnings), func(w Warning) bool { return written[w.File] })
+		s.setCache(&c, st)
 	}
 	return db, nil
 }

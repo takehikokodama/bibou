@@ -501,3 +501,78 @@ func TestUpdateDetectsRemovedAndReordered(t *testing.T) {
 		t.Errorf("削除が書き込まれていない: %q", got)
 	}
 }
+
+func TestLoadSharedReusesUntilFilesChange(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ItemsFile, line(1, "a"))
+	s := New(dir)
+
+	db1, err := s.LoadShared()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db2, _ := s.LoadShared()
+	if db1 != db2 {
+		t.Error("ファイルが変わっていなければ前回の結果を使う")
+	}
+
+	// 自分の書き込みのあとは、書き込んだ内容をそのまま使う（読み直さない）
+	updated, err := s.Update(func(db *DB) error {
+		addItem(db, "b")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db3, _ := s.LoadShared()
+	if db3.Items[len(db3.Items)-1].Title != "b" || len(db3.Items) != 2 {
+		t.Errorf("書き込んだ内容になっていない: %d件", len(db3.Items))
+	}
+	if &db3.Items[0] != &updated.Items[0] {
+		t.Error("自分の書き込みのあとに読み直した")
+	}
+
+	// ほかのプロセス（別の Store）が書き込んだら読み直す
+	if _, err := New(dir).Update(func(db *DB) error {
+		addItem(db, "c")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	db4, _ := s.LoadShared()
+	if len(db4.Items) != 3 {
+		t.Errorf("ほかのプロセスの書き込みを読み直していない: %d件", len(db4.Items))
+	}
+
+	// tags.jsonl が変わっても読み直す
+	writeFile(t, dir, TagsFile, `{"name":"work"}`+"\n")
+	db5, _ := s.LoadShared()
+	if len(db5.Tags) != 1 {
+		t.Error("tags.jsonl の変更を読み直していない")
+	}
+
+	// 手で書き換えて大きさが変わった場合も読み直す
+	writeFile(t, dir, ItemsFile, line(1, "a")+line(2, "bb"))
+	db6, _ := s.LoadShared()
+	if len(db6.Items) != 2 || db6.Items[1].Title != "bb" {
+		t.Error("書き換えを読み直していない")
+	}
+}
+
+func TestLoadSharedWarningsAfterUpdate(t *testing.T) {
+	// 書き戻して .broken に移した壊れた行の警告は、書き込んだあとは出さない
+	dir := t.TempDir()
+	writeFile(t, dir, ItemsFile, line(1, "a")+"broken\n")
+	writeFile(t, dir, TagsFile, "broken\n")
+	s := New(dir)
+	if _, err := s.Update(func(db *DB) error {
+		addItem(db, "b")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	db, _ := s.LoadShared()
+	if len(db.Warnings) != 1 || db.Warnings[0].File != TagsFile {
+		t.Errorf("warnings = %v（tags.jsonl は書き戻していないので警告が残る）", db.Warnings)
+	}
+}

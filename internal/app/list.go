@@ -6,6 +6,7 @@ import (
 
 	"github.com/example/bibou/internal/due"
 	"github.com/example/bibou/internal/model"
+	"github.com/example/bibou/internal/store"
 )
 
 // ListParams は一覧の絞り込みと並び順。空の値は既定を使う。
@@ -35,22 +36,38 @@ func checkChoice(what, v string, choices []string) error {
 
 // List は条件に合う項目を並べて返す。
 func (a *App) List(p ListParams) ([]*model.Item, error) {
+	items, _, err := a.ListWithTags(p)
+	return items, err
+}
+
+// ListWithTags は List と同じ一覧に加えて、登録済みのタグの定義を名前順に返す。読み込みは1回で済む（TUI で使う）。
+func (a *App) ListWithTags(p ListParams) ([]*model.Item, []*model.Tag, error) {
+	items, db, err := a.list(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	tags := slices.Clone(db.Tags)
+	slices.SortFunc(tags, func(x, y *model.Tag) int { return strings.Compare(x.Name, y.Name) })
+	return items, tags, nil
+}
+
+func (a *App) list(p ListParams) ([]*model.Item, *store.DB, error) {
 	if err := checkChoice("status ", p.Status, statuses); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := checkChoice("期限の範囲", p.Due, dueRanges); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := checkChoice("並び順", p.Sort, SortKeys); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	db, err := a.load()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if p.Tag != "" {
 		if err := checkTags(db, []string{p.Tag}); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -110,7 +127,7 @@ func (a *App) List(p ListParams) ([]*model.Item, error) {
 		out = append(out, it)
 	}
 	SortItems(out, p.Sort, p.Reverse)
-	return out, nil
+	return out, db, nil
 }
 
 func matches(it *model.Item, lowerQuery string) bool {

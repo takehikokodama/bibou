@@ -1,0 +1,398 @@
+package tui
+
+import (
+	"fmt"
+	"image/color"
+	"strconv"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/example/bibou/internal/app"
+	"github.com/example/bibou/internal/due"
+	"github.com/example/bibou/internal/model"
+)
+
+var (
+	styleCursor  = lipgloss.NewStyle().Reverse(true)
+	styleStatus  = lipgloss.NewStyle().Reverse(true)
+	styleOverdue = lipgloss.NewStyle().Foreground(lipgloss.Red)
+	styleFaint   = lipgloss.NewStyle().Faint(true)
+	styleBold    = lipgloss.NewStyle().Bold(true)
+	styleMessage = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+	styleStar    = lipgloss.NewStyle().Foreground(lipgloss.Yellow)
+)
+
+var colorNames = map[string]int{"black": 0, "red": 1, "green": 2, "yellow": 3, "blue": 4, "magenta": 5, "cyan": 6, "white": 7}
+
+// tagColor はタグの色（色名、bright- 付きの色名、0〜255 の番号）を返す。なければ nil。
+func tagColor(c string) color.Color {
+	if c == "" {
+		return nil
+	}
+	bright := strings.HasPrefix(c, "bright-")
+	if n, ok := colorNames[strings.TrimPrefix(c, "bright-")]; ok {
+		if bright {
+			n += 8
+		}
+		return lipgloss.Color(strconv.Itoa(n))
+	}
+	if _, err := strconv.Atoi(c); err == nil {
+		return lipgloss.Color(c)
+	}
+	return nil
+}
+
+// displayWidth は端末での表示幅を返す（色のエスケープシーケンスは数えない）。
+func displayWidth(s string) int { return ansi.StringWidth(s) }
+
+func truncate(s string, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	if displayWidth(s) <= w {
+		return s
+	}
+	return ansi.Truncate(s, w, "…")
+}
+
+func (m *Model) View() tea.View {
+	var body string
+	switch m.mode {
+	case modeDetail:
+		body = m.viewDetail()
+	case modeHelp:
+		body = m.viewHelp()
+	case modeCreate:
+		body = m.viewForm()
+	case modeLabel:
+		body = m.viewPicker("タグの付け外し（スペースで切り替え、Enter で反映、Esc で取り消し）", true)
+	case modeTagFilter:
+		body = m.viewPicker("絞り込むタグ（Enter で選ぶ、Esc で取り消し）", false)
+	default:
+		body = m.viewList()
+	}
+	v := tea.NewView(body)
+	v.AltScreen = true
+	return v
+}
+
+// footer は画面の下に出す行（入力欄・知らせ・状態行）。
+func (m *Model) footer() []string {
+	var lines []string
+	switch m.mode {
+	case modeSearch:
+		lines = append(lines, m.search.View())
+	case modeDue:
+		lines = append(lines, m.due.View())
+	}
+	if m.warning != "" {
+		lines = append(lines, styleMessage.Render(truncate(m.warning, m.width)))
+	}
+	if m.message != "" {
+		lines = append(lines, styleMessage.Render(truncate(m.message, m.width)))
+	}
+	return append(lines, m.statusLine())
+}
+
+func (m *Model) statusLine() string {
+	parts := []string{kindNames[m.kind]}
+	if m.kind == kindTag {
+		parts[0] = "タグ: " + m.tag
+	}
+	parts = append(parts, "並び順: "+sortNames[app.SortKeys[m.sortIdx]], fmt.Sprintf("%d件", len(m.items)))
+	if n := len(m.selected); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d件選択", n))
+	}
+	if m.query != "" {
+		parts = append(parts, "検索: "+m.query)
+	}
+	parts = append(parts, "? でキー一覧")
+	s := " " + strings.Join(parts, " | ")
+	s = truncate(s, m.width)
+	if pad := m.width - displayWidth(s); pad > 0 {
+		s += strings.Repeat(" ", pad)
+	}
+	return styleStatus.Render(s)
+}
+
+// layout は本文の行を画面の高さに収めて、下の行とつなぐ。
+func (m *Model) layout(lines []string) string {
+	foot := m.footer()
+	h := max(1, m.height-len(foot))
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	for len(lines) < h {
+		lines = append(lines, "")
+	}
+	return strings.Join(append(lines, foot...), "\n")
+}
+
+func (m *Model) viewList() string {
+	foot := len(m.footer())
+	h := max(1, m.height-foot)
+	// カーソルが見える範囲に表示を動かす
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	}
+	if m.cursor >= m.offset+h {
+		m.offset = m.cursor - h + 1
+	}
+	m.offset = max(0, min(m.offset, max(0, len(m.items)-h)))
+
+	var lines []string
+	if len(m.items) == 0 {
+		lines = append(lines, styleFaint.Render("  項目はありません（c で新規作成）"))
+	}
+	today := due.Format(m.app.Now())
+	end := min(len(m.items), m.offset+h)
+	cols := m.columns(m.items[m.offset:end])
+	for i := m.offset; i < end; i++ {
+		lines = append(lines, m.row(m.items[i], i == m.cursor, today, cols))
+	}
+	return m.layout(lines)
+}
+
+// columnWidths は一覧の列の幅。表示している行の中で揃える。
+type columnWidths struct {
+	title, tags, due int
+}
+
+// rowFixed は、選択の印・スター・優先度とその前後の空白の幅（" ● ★ 1 "）。
+const rowFixed = 7
+
+// columns は表示する行から列の幅を決める。期限とタグの幅を先に取り（タグは画面の3分の1まで）、残りをタイトルに使う。
+func (m *Model) columns(items []*model.Item) columnWidths {
+	var c columnWidths
+	for _, it := range items {
+		if it.Due != "" {
+			c.due = max(c.due, displayWidth(it.Due))
+		}
+		c.tags = max(c.tags, displayWidth(strings.Join(it.Tags, ",")))
+	}
+	rest := m.width - rowFixed
+	if c.due > 0 {
+		rest -= c.due + 1
+	}
+	c.tags = min(c.tags, max(0, rest/3))
+	if c.tags > 0 {
+		rest -= c.tags + 1
+	}
+	c.title = max(4, rest)
+	return c
+}
+
+func pad(s string, w int) string {
+	return s + strings.Repeat(" ", max(0, w-displayWidth(s)))
+}
+
+// row は一覧の1行。左から 選択の印・スター・優先度・タイトル・タグ・期限。
+func (m *Model) row(it *model.Item, cursor bool, today string, c columnWidths) string {
+	sel := " "
+	if m.selected[it.ID] {
+		sel = "●"
+	}
+	star := " "
+	if it.Star {
+		star = "★"
+		if !cursor {
+			star = styleStar.Render(star)
+		}
+	}
+	pri := "-"
+	if it.Priority != 0 {
+		pri = strconv.Itoa(it.Priority)
+	}
+
+	line := " " + sel + " " + star + " " + pri + " " + pad(truncate(it.Title, c.title), c.title)
+	if c.tags > 0 {
+		tagsPlain := strings.Join(it.Tags, ",")
+		tags := truncate(tagsPlain, c.tags)
+		if tags == tagsPlain && !cursor {
+			var parts []string
+			for _, name := range it.Tags {
+				parts = append(parts, m.renderTag(name, false))
+			}
+			tags = strings.Join(parts, ",")
+		}
+		line += " " + tags + strings.Repeat(" ", max(0, c.tags-displayWidth(tagsPlain)))
+	}
+	if c.due > 0 && it.Due != "" {
+		d := it.Due
+		if it.Due < today && it.Status == model.StatusOpen && !cursor {
+			d = styleOverdue.Render(d) // 期限切れは赤
+		}
+		line += " " + d
+	}
+	if it.Status == model.StatusDone && m.kind != kindDone && !cursor {
+		line = styleFaint.Render(ansi.Strip(line)) // 未完了と混ざる一覧では、完了を薄く出す
+	}
+	line = truncate(line, m.width)
+	if cursor {
+		return styleCursor.Render(pad(ansi.Strip(line), m.width))
+	}
+	return line
+}
+
+func (m *Model) renderTag(name string, plain bool) string {
+	if plain {
+		return name
+	}
+	for _, tg := range m.tags {
+		if tg.Name == name {
+			if c := tagColor(tg.Color); c != nil {
+				return lipgloss.NewStyle().Foreground(c).Render(name)
+			}
+		}
+	}
+	return name
+}
+
+var priorityNames = map[int]string{0: "なし", 1: "1（高）", 2: "2（中）", 3: "3（低）"}
+
+func (m *Model) viewDetail() string {
+	it := m.detailItem()
+	if it == nil {
+		return m.layout(nil)
+	}
+	status := "未完了"
+	if it.Status == model.StatusDone {
+		status = "完了"
+	}
+	if it.Deleted() {
+		status += "（削除済み）"
+	}
+	star := "なし"
+	if it.Star {
+		star = "★"
+	}
+	var tags []string
+	for _, n := range it.Tags {
+		tags = append(tags, m.renderTag(n, false))
+	}
+	dueText := "なし"
+	if it.Due != "" {
+		dueText = it.Due
+		if it.Due < due.Format(m.app.Now()) && it.Status == model.StatusOpen {
+			dueText = styleOverdue.Render(it.Due + "（期限切れ）")
+		}
+	}
+	lines := []string{
+		styleBold.Render(fmt.Sprintf("#%d %s", it.ID, it.Title)),
+		"",
+		"状態      " + status,
+		"優先度    " + priorityNames[it.Priority],
+		"スター    " + star,
+		"タグ      " + strings.Join(tags, ", "),
+		"期限      " + dueText,
+		"作成      " + it.Created.Format("2006-01-02 15:04"),
+		"更新      " + it.Updated.Format("2006-01-02 15:04"),
+	}
+	if it.Source != "" {
+		lines = append(lines, "source    "+it.Source)
+	}
+	lines = append(lines, styleFaint.Render(strings.Repeat("─", max(1, min(m.width, 40)))))
+	if it.Body == "" {
+		lines = append(lines, styleFaint.Render("（本文なし。E で編集）"))
+	} else {
+		lines = append(lines, strings.Split(it.Body, "\n")...)
+	}
+	return m.layout(m.wrap(lines))
+}
+
+// wrap は画面の幅を超える行を折り返す。
+func (m *Model) wrap(lines []string) []string {
+	var out []string
+	for _, l := range lines {
+		if displayWidth(l) <= m.width {
+			out = append(out, l)
+			continue
+		}
+		out = append(out, strings.Split(ansi.Hardwrap(l, m.width, true), "\n")...)
+	}
+	return out
+}
+
+var helpRows = [][2]string{
+	{"j / k", "下へ／上へ移動"},
+	{"o / Enter", "詳細を開く"},
+	{"u", "一覧に戻る"},
+	{"c", "新規作成"},
+	{"e", "完了にする（完了一覧では未完了に戻す）"},
+	{"#", "削除の印を付ける（削除済み一覧では復元）"},
+	{"s", "スターの切り替え"},
+	{"l", "タグの付け外し"},
+	{"b", "期限の設定"},
+	{"x", "選択の切り替え"},
+	{"* → a / * → n", "すべて選択／選択解除"},
+	{"/", "検索（Enter で確定、Esc で解除）"},
+	{"g → i", "未完了一覧へ"},
+	{"g → a", "すべての一覧へ"},
+	{"g → d", "完了一覧へ"},
+	{"g → t", "削除済み一覧へ"},
+	{"g → l", "タグで絞り込み"},
+	{"z", "直前の操作を元に戻す"},
+	{"+ / -", "優先度を上げる／下げる"},
+	{"S", "並び順を切り替える"},
+	{"E", "本文を $EDITOR で編集する"},
+	{"?", "キー一覧（Esc で閉じる）"},
+	{"q", "終了"},
+}
+
+func (m *Model) viewHelp() string {
+	lines := []string{styleBold.Render("キー一覧"), ""}
+	for _, r := range helpRows {
+		k := r[0] + strings.Repeat(" ", max(1, 16-displayWidth(r[0])))
+		lines = append(lines, truncate("  "+k+r[1], m.width))
+	}
+	return m.layout(lines)
+}
+
+func (m *Model) viewForm() string {
+	f := &m.form
+	lines := []string{styleBold.Render("新規作成"), ""}
+	for i := range f.fields {
+		label := fieldLabels[i] + strings.Repeat(" ", max(1, 10-displayWidth(fieldLabels[i])))
+		mark := "  "
+		if i == f.focus {
+			mark = "> "
+		}
+		lines = append(lines, truncate(mark+label+f.fields[i].View(), m.width))
+	}
+	body := "なし"
+	if f.body != "" {
+		body = fmt.Sprintf("%d行", strings.Count(f.body, "\n")+1)
+	}
+	lines = append(lines, "  本文      "+body)
+	if f.hint != "" {
+		lines = append(lines, "", styleFaint.Render(truncate("  "+f.hint, m.width)))
+	}
+	lines = append(lines, "", styleFaint.Render(truncate("  Enter: 作成  ↑/↓: 項目の移動  Tab: タグの補完  Ctrl+E: 本文をエディタで書く  Esc: 取り消し", m.width)))
+	return m.layout(lines)
+}
+
+func (m *Model) viewPicker(title string, states bool) string {
+	lines := []string{styleBold.Render(truncate(title, m.width)), ""}
+	p := &m.picker
+	for i, tg := range p.tags {
+		s := "  "
+		if states {
+			s += stateMark(p.states[i]) + " "
+		}
+		s += tg.Name
+		if tg.Description != "" {
+			s += "  " + tg.Description
+		}
+		s = truncate(s, m.width)
+		if i == p.cursor {
+			s = styleCursor.Render(s)
+		} else if c := tagColor(tg.Color); c != nil && !states {
+			s = lipgloss.NewStyle().Foreground(c).Render(s)
+		}
+		lines = append(lines, s)
+	}
+	return m.layout(lines)
+}

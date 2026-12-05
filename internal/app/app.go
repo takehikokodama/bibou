@@ -58,8 +58,10 @@ func (a *App) warn(db *store.DB) {
 	}
 }
 
+// load は読み取りだけの操作のために読み込む。ファイルが前回から変わっていなければ前回の結果を使う。
+// 返した DB の項目やタグを書き換えてはいけない。
 func (a *App) load() (*store.DB, error) {
-	db, err := a.store.Load()
+	db, err := a.store.LoadShared()
 	if err != nil {
 		return nil, err
 	}

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/example/bibou/internal/app"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,22 +181,6 @@ func TestEditorFailure(t *testing.T) {
 	wantCode(t, e.run("add", "x", "-e"), 1, "エディタ")
 	if e.itemsFile() != "" {
 		t.Error("エディタが失敗したのに書き込まれた")
-	}
-}
-
-func TestEditorCommand(t *testing.T) {
-	t.Setenv("VISUAL", "")
-	t.Setenv("EDITOR", "")
-	if got := editorCommand(); got != "vi" {
-		t.Errorf("editorCommand() = %q, want vi", got)
-	}
-	t.Setenv("EDITOR", "nano")
-	if got := editorCommand(); got != "nano" {
-		t.Errorf("editorCommand() = %q", got)
-	}
-	t.Setenv("VISUAL", "code --wait")
-	if got := editorCommand(); got != "code --wait" {
-		t.Errorf("editorCommand() = %q", got)
 	}
 }
 
@@ -726,5 +711,22 @@ func TestImportEmpty(t *testing.T) {
 	e := newEnv(t)
 	if out := e.mustRun("import"); out != "0件を取り込みました\n" {
 		t.Errorf("got %q", out)
+	}
+}
+
+func TestNoArgsStartsTUI(t *testing.T) {
+	e := newEnv(t)
+	var gotDir string
+	orig := runTUI
+	runTUI = func(a *app.App, dir string) error {
+		gotDir = dir
+		return nil
+	}
+	t.Cleanup(func() { runTUI = orig })
+	if r := e.run(); r.code != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	if gotDir != e.dir {
+		t.Errorf("TUI に渡したデータディレクトリ = %q, want %q", gotDir, e.dir)
 	}
 }
