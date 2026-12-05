@@ -10,7 +10,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/example/bibou/internal/gen"
+	"github.com/takehikokodama/bibou/internal/gen"
 )
 
 func main() {

@@ -5,7 +5,7 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/example/bibou/internal/cli"
+	"github.com/takehikokodama/bibou/internal/cli"
 )
 
 func main() {

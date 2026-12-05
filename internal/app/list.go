@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/example/bibou/internal/due"
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/due"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // ListParams は一覧の絞り込みと並び順。空の値は既定を使う。

@@ -9,8 +9,8 @@ import (
 
 	"github.com/mattn/go-runewidth"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 // 表示幅の計算。曖昧な幅の文字（★ ✓ × …）は1桁として扱う（ロケールに左右されないようにする）。

@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 func cmdAdd(c *ctx, args []string) error {

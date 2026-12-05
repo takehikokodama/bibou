@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/example/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/app"
 )
 
 // ホーム：すべて・各タグ・タグなしから、開く一覧を選ぶ画面（決定事項 46）。件数はどれも未完了の項目の数。

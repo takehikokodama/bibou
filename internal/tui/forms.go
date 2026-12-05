@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 // ---- 新規作成と編集のフォーム ----

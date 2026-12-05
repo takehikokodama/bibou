@@ -10,3 +10,6 @@
 /dist/
 *.test
 *.out
+
+# ローカルの Claude Code の設定（CLAUDE.md は管理する）
+.claude/

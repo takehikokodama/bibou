@@ -3,7 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/example/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/app"
 	"os"
 	"path/filepath"
 	"strings"

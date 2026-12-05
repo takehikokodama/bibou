@@ -3,7 +3,7 @@ package tui
 import (
 	"fmt"
 
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 // 操作のあとに状態行へ出す知らせ（決定事項 44）。間違えた操作にすぐ気づいて z で戻せるようにする。

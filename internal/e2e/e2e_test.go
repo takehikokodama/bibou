@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/bibou/internal/gen"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/gen"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // bin はテストの最初にビルドした bibou のパス。
@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	bin = filepath.Join(dir, "bibou")
-	build := exec.Command("go", "build", "-o", bin, "github.com/example/bibou")
+	build := exec.Command("go", "build", "-o", bin, "github.com/takehikokodama/bibou")
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "ビルドに失敗しました:", err)
@@ -164,7 +164,7 @@ func TestKillDuringWrite(t *testing.T) {
 
 func TestNoSlowInitDependencies(t *testing.T) {
 	// atotto/clipboard は初期化で PATH を探し回り、WSL では起動が約120ms遅くなる（bubbles の textinput が取り込む）
-	out, err := exec.Command("go", "list", "-deps", "github.com/example/bibou").Output()
+	out, err := exec.Command("go", "list", "-deps", "github.com/takehikokodama/bibou").Output()
 	if err != nil {
 		t.Fatal(err)
 	}

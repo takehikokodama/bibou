@@ -3,8 +3,8 @@ package app
 import (
 	"strings"
 
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // ToggleDone は項目ごとに完了と未完了を切り替える（TUI の e。決定事項 21）。

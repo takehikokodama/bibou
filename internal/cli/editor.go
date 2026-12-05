@@ -3,8 +3,8 @@ package cli
 import (
 	"os"
 
-	"github.com/example/bibou/internal/editor"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/editor"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // editorError はエディタが正常に終了しなかったことを表す（終了コード1）。

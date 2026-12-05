@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/bibou/internal/cli"
-	"github.com/example/bibou/internal/gen"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/cli"
+	"github.com/takehikokodama/bibou/internal/gen"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 const items = 10000

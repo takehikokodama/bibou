@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/). The major version goes up when the data format changes in an incompatible way.
+
+## [Unreleased]
+
+## [0.1.0] - Unreleased
+
+First release.
+
+### Added
+
+- Items (todos and notes) and tags stored as JSON Lines in `~/.bibou/` or `$BIBOU_HOME`. Unknown fields are kept when files are written back.
+- CLI: `add`, `ls`, `show`, `edit`, `done`, `reopen`, `pri`, `due`, `star`, `unstar`, `label`, `rm`, `restore`, `tag create|ls|edit|rm` and `import`, with `--json` output and exit codes 0/1/2.
+- Flexible due dates: `2026-12-10`, `12/10`, `today`, `tomorrow`, `+3d`, `mon`..`sun`.
+- Tag prefixes with a `{date}` variable, added to the title on creation.
+- Safe concurrent writes: file lock, atomic replace with fsync, one `.bak` generation, unreadable lines moved to `.broken`.
+- TUI with Gmail-like keys: home screen with per-tag lists, item view with scrolling and clickable URLs, creation and edit forms, tag picker, search, sorting, multi-select, multi-step undo, and automatic reload when files change.
+- Claude Code skill in `skills/bibou`, sample data in `examples/`.
+- Release builds for linux and darwin (amd64, arm64) with GoReleaser.

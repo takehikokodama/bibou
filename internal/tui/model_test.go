@@ -11,9 +11,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 var loc = time.FixedZone("TEST", 9*60*60)

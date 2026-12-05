@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 var tags = []*model.Tag{

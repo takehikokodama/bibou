@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 func TestWatchNotifiesOnRename(t *testing.T) {

@@ -10,9 +10,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/due"
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/due"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 var (

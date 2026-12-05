@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 const (

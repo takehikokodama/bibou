@@ -9,10 +9,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/editor"
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/editor"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // mode は今の画面（入力欄を含む）。

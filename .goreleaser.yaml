@@ -1,0 +1,52 @@
+# GoReleaser の設定。v0.1.0 のようなタグを push すると、.github/workflows/release.yml から動く。
+# 手元で確かめるとき: goreleaser check / goreleaser release --snapshot --clean
+version: 2
+
+project_name: bibou
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - main: .
+    binary: bibou
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/takehikokodama/bibou/internal/version.Version={{ .Version }}
+      - -X github.com/takehikokodama/bibou/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/takehikokodama/bibou/internal/version.Date={{ .Date }}
+
+archives:
+  - formats: [tar.gz]
+    # README のインストール手順で使う、バージョンを含まない名前（bibou_linux_amd64.tar.gz）
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - README.ja.md
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true # 変更点は CHANGELOG.md に書く
+
+release:
+  # 手元の goreleaser check がリモートなしでも通るよう、公開先を明示する
+  github:
+    owner: takehikokodama
+    name: bibou
+  footer: |
+    See [CHANGELOG.md](https://github.com/takehikokodama/bibou/blob/main/CHANGELOG.md) for details.

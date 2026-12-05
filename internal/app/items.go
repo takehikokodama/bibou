@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/example/bibou/internal/due"
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/due"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // AddParams は新規作成の内容。

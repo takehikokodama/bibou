@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/bibou/internal/gen"
+	"github.com/takehikokodama/bibou/internal/gen"
 )
 
 // TestPerf はプロセスの起動を含めた時間を、非機能要件の目標と比べる。

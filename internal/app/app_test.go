@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 var loc = time.FixedZone("TEST", 9*60*60)

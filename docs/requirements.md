@@ -289,10 +289,10 @@ bibouはGitHubでMITライセンスのOSSとして公開する。バイナリは
 
 ```
 # Goが入っている場合
-go install github.com/<ユーザー名>/bibou@latest
+go install github.com/takehikokodama/bibou@latest
 
 # Goが入っていない場合
-curl -L https://github.com/<ユーザー名>/bibou/releases/latest/download/bibou_linux_amd64.tar.gz | tar xz -C ~/.local/bin bibou
+curl -L https://github.com/takehikokodama/bibou/releases/latest/download/bibou_linux_amd64.tar.gz | tar xz -C ~/.local/bin bibou
 ```
 
 Homebrewやaptへの対応は、初版では行わない。
@@ -370,3 +370,4 @@ Homebrewやaptへの対応は、初版では行わない。
 | 49 | 詳細画面のスクロール | 本文が画面に収まらないときは、`j`/`k`・`↑`/`↓` で1行、PgDn・スペース／PgUp で1画面ずつスクロールする。端ではそれ以上動かない。状態行に「14–27 / 50行」のように見ている位置を出す。詳細を開き直すと先頭から |
 | 50 | URLのリンク | 詳細画面のタイトル・本文・sourceにある `http://`・`https://` のURLを、端末のリンク（OSC 8）にする。折り返して2行に分かれたURLも、どちらの部分もURL全体へのリンクになる。文末の句読点と対になっていない閉じ括弧は含めない。一覧ではリンクにしない |
 | 51 | ホームでの Esc | `q` と同じく「終了しますか？ (y/n)」を出す。詳細 → 一覧 → ホーム → 終了と、Esc で1段ずつ戻れる |
+| 52 | モジュールパスと配布物 | モジュールパスは `github.com/takehikokodama/bibou`。Claude Code のスキルと examples/ は英語で書く。`.claude/` はコミットしない |

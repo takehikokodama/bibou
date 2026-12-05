@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 var created = time.Date(2026, 12, 4, 21, 0, 0, 0, time.FixedZone("", 9*60*60))

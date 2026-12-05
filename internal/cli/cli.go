@@ -14,11 +14,11 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
-	"github.com/example/bibou/internal/tui"
-	"github.com/example/bibou/internal/version"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/tui"
+	"github.com/takehikokodama/bibou/internal/version"
 )
 
 // テストで差し替える。

@@ -1,0 +1,6 @@
+{"name":"work","description":"Work tasks","color":"blue","prefix":""}
+{"name":"home","description":"Housework and personal errands","color":"green","prefix":""}
+{"name":"meeting","description":"Meetings and minutes","color":"yellow","prefix":"{date} "}
+{"name":"project-a","description":"Fictional project A","color":"magenta","prefix":""}
+{"name":"project-b","description":"Fictional project B","color":"cyan","prefix":""}
+{"name":"idea","description":"Ideas to look into later","color":"214","prefix":""}

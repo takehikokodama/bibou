@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/example/bibou/internal/model"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // TagParams はタグの説明・色・接頭辞。nil のフィールドは変えない（作成時は空）。

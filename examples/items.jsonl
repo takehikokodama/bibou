@@ -1,0 +1,7 @@
+{"title":"Review the estimate for project A","tags":["work","project-a"],"priority":1,"due":"2026-12-10","source":"notes/mtg/1204.md"}
+{"title":"2026-12-04 Weekly sync","body":"- Decide the release date\n- Share the test plan","tags":["meeting","project-a"],"source":"notes/mtg/1204.md"}
+{"title":"Send the test plan to the team","tags":["work","project-b"],"priority":2,"due":"2026-12-15"}
+{"title":"Update the setup guide","body":"See https://example.com/docs/setup","tags":["work"],"priority":3}
+{"title":"Buy printer ink","tags":["home"],"due":"2026-12-06","star":true}
+{"title":"Try a faster build cache","tags":["idea"]}
+{"title":"Read the design notes"}

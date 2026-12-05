@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 // debounce は、続けて起きたファイルの変更をまとめて1回の読み直しにする間隔。

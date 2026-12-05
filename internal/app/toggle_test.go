@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/example/bibou/internal/model"
+	"github.com/takehikokodama/bibou/internal/model"
 )
 
 func TestToggleDone(t *testing.T) {

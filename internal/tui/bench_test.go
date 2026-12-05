@@ -11,9 +11,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/example/bibou/internal/app"
-	"github.com/example/bibou/internal/gen"
-	"github.com/example/bibou/internal/store"
+	"github.com/takehikokodama/bibou/internal/app"
+	"github.com/takehikokodama/bibou/internal/gen"
+	"github.com/takehikokodama/bibou/internal/store"
 )
 
 func benchDir(b *testing.B) string {

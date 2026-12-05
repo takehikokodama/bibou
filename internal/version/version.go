@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// 以下はビルド時に -ldflags "-X github.com/example/bibou/internal/version.Version=..." で埋め込む。
+// 以下はビルド時に -ldflags "-X github.com/takehikokodama/bibou/internal/version.Version=..." で埋め込む。
 var (
 	Version = ""
 	Commit  = ""

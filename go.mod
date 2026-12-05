@@ -1,4 +1,4 @@
-module github.com/example/bibou
+module github.com/takehikokodama/bibou
 
 go 1.27.4
 
