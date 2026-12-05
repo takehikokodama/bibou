@@ -339,7 +339,7 @@ var helpRows = [][2]string{
 	{"S", "並び順を切り替える"},
 	{"E", "本文を $EDITOR で編集する"},
 	{"?", "キー一覧（Esc で閉じる）"},
-	{"q", "終了"},
+	{"q", "終了（y で確定。Ctrl+C はすぐに終了）"},
 }
 
 func (m *Model) viewHelp() string {

@@ -264,3 +264,8 @@ func restoreFields(it, before, after *model.Item) {
 		it.Source = before.Source
 	}
 }
+
+// Empty は戻すものがない（操作で何も変わらなかった）かを返す。
+func (u *Undo) Empty() bool {
+	return u == nil || len(u.changes) == 0 && len(u.created) == 0
+}

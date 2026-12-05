@@ -164,7 +164,7 @@ func (m *Model) submitForm() tea.Cmd {
 	}
 	m.pushUndo(res.Undo)
 	m.mode = modeList
-	m.message = "作成しました: " + res.Items[0].Title
+	m.message = "作成しました: " + res.Items[0].Title + undoHint
 	m.reload()
 	if i := m.indexOf(res.Items[0].ID); i >= 0 {
 		m.cursor = i

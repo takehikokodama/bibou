@@ -66,6 +66,7 @@ type Model struct {
 	mode          mode
 	helpReturn    mode // ヘルプを閉じたときに戻る画面
 	fromDetail    bool // 入力欄を詳細画面から開いた
+	confirmQuit   bool // q を押して、終了の確認を待っている
 
 	kind     listKind
 	tag      string // kindTag のときのタグ
@@ -299,6 +300,19 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case modeHelp:
 		scr = screenHelp
 	}
+	if key == "ctrl+c" {
+		return tea.Quit
+	}
+	// 終了の確認中：y か、もう一度 q で終了する。それ以外のキーは取り消すだけ（決定事項 41）
+	if m.confirmQuit {
+		m.confirmQuit = false
+		m.message = ""
+		m.keys = keyState{}
+		if key == "y" || key == "q" {
+			return tea.Quit
+		}
+		return nil
+	}
 	act := m.keys.resolve(scr, key)
 	if act != actNone {
 		m.message = ""
@@ -309,7 +323,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *Model) do(act action) tea.Cmd {
 	switch act {
 	case actQuit:
-		return tea.Quit
+		m.confirmQuit = true
+		m.message = "終了しますか？ (y/n)"
 	case actDown:
 		m.cursor = min(m.cursor+1, len(m.items)-1)
 		m.cursor = max(m.cursor, 0)
@@ -375,19 +390,19 @@ func (m *Model) do(act action) tea.Cmd {
 	case actUndo:
 		m.doUndo()
 	case actDone:
-		m.apply(m.app.ToggleDone)
+		m.apply(m.app.ToggleDone, describeDone)
 	case actDelete:
 		if m.kind == kindDeleted {
-			m.apply(m.app.Restore) // 削除済み一覧では復元（決定事項 20）
+			m.apply(m.app.Restore, describeRestore) // 削除済み一覧では復元（決定事項 20）
 		} else {
-			m.apply(m.app.Remove)
+			m.apply(m.app.Remove, describeRemove)
 		}
 	case actStar:
-		m.apply(m.app.ToggleStar)
+		m.apply(m.app.ToggleStar, describeStar)
 	case actPriUp:
-		m.apply(func(ids ...int64) (*app.Result, error) { return m.app.StepPriority(true, ids...) })
+		m.apply(func(ids ...int64) (*app.Result, error) { return m.app.StepPriority(true, ids...) }, describePriority(true))
 	case actPriDown:
-		m.apply(func(ids ...int64) (*app.Result, error) { return m.app.StepPriority(false, ids...) })
+		m.apply(func(ids ...int64) (*app.Result, error) { return m.app.StepPriority(false, ids...) }, describePriority(false))
 	case actLabel:
 		return m.openLabel()
 	case actDue:
@@ -406,22 +421,27 @@ func (m *Model) do(act action) tea.Cmd {
 	return nil
 }
 
-// apply は対象の項目に op を適用し、元に戻すための情報を積む。
-func (m *Model) apply(op func(ids ...int64) (*app.Result, error)) {
+// apply は対象の項目に op を適用し、元に戻すための情報を積んで、何をしたかを状態行に出す。
+func (m *Model) apply(op func(ids ...int64) (*app.Result, error), describe describer) {
 	ids := m.targetIDs()
 	if len(ids) == 0 {
 		return
 	}
-	m.applyTo(ids, op)
+	m.applyTo(ids, op, describe)
 }
 
-func (m *Model) applyTo(ids []int64, op func(ids ...int64) (*app.Result, error)) bool {
+func (m *Model) applyTo(ids []int64, op func(ids ...int64) (*app.Result, error), describe describer) bool {
 	res, err := op(ids...)
 	if err != nil {
 		m.message = errorText(err)
 		return false
 	}
-	m.pushUndo(res.Undo)
+	if res.Undo.Empty() {
+		m.message = "変更はありません" // 戻すものがないので z の対象にしない
+	} else {
+		m.pushUndo(res.Undo)
+		m.message = describe(res.Items) + undoHint
+	}
 	if m.mode != modeDetail {
 		clear(m.selected)
 	}
@@ -431,7 +451,7 @@ func (m *Model) applyTo(ids []int64, op func(ids ...int64) (*app.Result, error))
 }
 
 func (m *Model) pushUndo(u *app.Undo) {
-	if u != nil {
+	if !u.Empty() {
 		m.undo = append(m.undo, u)
 	}
 }
@@ -495,7 +515,7 @@ func (m *Model) dueKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.closeDue()
 			return nil
 		}
-		if m.applyTo(m.targets, func(ids ...int64) (*app.Result, error) { return m.app.SetDue(v, ids...) }) {
+		if m.applyTo(m.targets, func(ids ...int64) (*app.Result, error) { return m.app.SetDue(v, ids...) }, describeDue) {
 			m.closeDue()
 		}
 		return nil
@@ -566,7 +586,7 @@ func (m *Model) labelKey(key string) tea.Cmd {
 	case "enter":
 		add, remove := m.picker.changes()
 		if len(add) > 0 || len(remove) > 0 {
-			if !m.applyTo(m.targets, func(ids ...int64) (*app.Result, error) { return m.app.Label(add, remove, ids...) }) {
+			if !m.applyTo(m.targets, func(ids ...int64) (*app.Result, error) { return m.app.Label(add, remove, ids...) }, describeLabel) {
 				return nil
 			}
 		}
@@ -647,6 +667,6 @@ func (m *Model) editorDone(msg editorDoneMsg) tea.Cmd {
 	}
 	m.applyTo([]int64{msg.id}, func(ids ...int64) (*app.Result, error) {
 		return m.app.Edit(ids[0], app.EditParams{Body: &body})
-	})
+	}, describeBody)
 	return nil
 }

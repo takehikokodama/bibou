@@ -540,13 +540,6 @@ func TestHelpAndQuit(t *testing.T) {
 	if e.m.mode != modeList {
 		t.Error("Esc でヘルプを閉じる")
 	}
-	cmd := e.press("q")
-	if cmd == nil {
-		t.Fatal("q で終了しない")
-	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Error("q で終了しない")
-	}
 	// 入力欄の中の q は文字
 	e.press("/")
 	e.typeText("q")
@@ -642,5 +635,109 @@ func TestPasteGoesToActiveInput(t *testing.T) {
 	e.press("enter")
 	if got := e.get(3).Due; got != "2026-12-05" {
 		t.Errorf("due = %q", got)
+	}
+}
+
+func isQuit(cmd tea.Cmd) bool {
+	if cmd == nil {
+		return false
+	}
+	_, ok := cmd().(tea.QuitMsg)
+	return ok
+}
+
+func TestQuitAsksForConfirmation(t *testing.T) {
+	// q は確認してから終了する。y か、もう一度 q で終了し、それ以外のキーは取り消す（決定事項 41）
+	for _, scr := range []string{"list", "detail", "help"} {
+		e := newEnv(t, titles("a", "b")...)
+		switch scr {
+		case "detail":
+			e.press("enter")
+		case "help":
+			e.press("?")
+		}
+		before := e.m.mode
+		if isQuit(e.press("q")) {
+			t.Fatalf("%s: q ですぐに終了した", scr)
+		}
+		if !strings.Contains(e.view(), "終了しますか？ (y/n)") {
+			t.Errorf("%s: 確認が出ない:\n%s", scr, e.view())
+		}
+		if !isQuit(e.press("y")) {
+			t.Errorf("%s: y で終了しない", scr)
+		}
+
+		e.press("q")
+		if !isQuit(e.press("q")) {
+			t.Errorf("%s: もう一度 q で終了しない", scr)
+		}
+
+		// それ以外のキーは取り消すだけで、操作としては扱わない
+		e.press("q")
+		if isQuit(e.press("e")) {
+			t.Errorf("%s: e で終了した", scr)
+		}
+		if e.get(1).Status != model.StatusOpen {
+			t.Errorf("%s: 取り消しのキーを操作として扱った", scr)
+		}
+		if strings.Contains(e.view(), "終了しますか") || e.m.mode != before {
+			t.Errorf("%s: 取り消したあとも確認が残っている、または画面が変わった", scr)
+		}
+	}
+
+	// Ctrl+C はすぐに終了する
+	e := newEnv(t, titles("a")...)
+	if !isQuit(e.press("ctrl+c")) {
+		t.Error("Ctrl+C ですぐに終了しない")
+	}
+}
+
+func TestNoticesAfterActions(t *testing.T) {
+	// 操作のたびに、何をしたかと元に戻し方を状態行に出す（決定事項 44）
+	e := newEnv(t,
+		app.AddParams{Title: "見積もり", Tags: []string{"work"}},
+		app.AddParams{Title: "資料"},
+		app.AddParams{Title: "週報"},
+	)
+	tests := []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"e"}, "完了にしました: 見積もり（z で元に戻す）"},
+		{[]string{"z"}, "元に戻しました"},
+		{[]string{"x", "j", "x", "e"}, "2件を完了にしました（z で元に戻す）"},
+		{[]string{"z"}, "元に戻しました"},
+		{[]string{"s"}, "スターを付けました: 見積もり（z で元に戻す）"},
+		{[]string{"s"}, "スターを外しました: 見積もり（z で元に戻す）"},
+		{[]string{"+"}, "優先度を 3（低）にしました: 見積もり（z で元に戻す）"},
+		{[]string{"-"}, "優先度を なし にしました: 見積もり（z で元に戻す）"},
+		{[]string{"-"}, "変更はありません"},
+		{[]string{"b", "t", "o", "m", "o", "r", "r", "o", "w", "enter"}, "期限を 2026-12-05 にしました: 見積もり（z で元に戻す）"},
+		{[]string{"l", "space", "enter"}, "タグを変更しました: 見積もり（z で元に戻す）"},
+		{[]string{"#"}, "削除しました: 見積もり（z で元に戻す）"},
+		{[]string{"g", "t", "#"}, "復元しました: 見積もり（z で元に戻す）"},
+		{[]string{"g", "d", "g", "i", "g", "a"}, ""},
+	}
+	for _, tt := range tests {
+		e.press(tt.keys...)
+		if tt.want != "" && e.m.message != tt.want {
+			t.Errorf("%v: message = %q, want %q", tt.keys, e.m.message, tt.want)
+		}
+	}
+
+	// 「変更はありません」の操作は z の対象にしない
+	e2 := newEnv(t, app.AddParams{Title: "a", Priority: 1})
+	e2.press("+")
+	e2.press("z")
+	if e2.m.message != "元に戻す操作はありません" {
+		t.Errorf("変更のない操作を z の対象にした: %q", e2.m.message)
+	}
+
+	// 混ざった一覧での e
+	e3 := newEnv(t, titles("a", "b")...)
+	e3.app.Done(2)
+	e3.press("g", "a", "*", "a", "e")
+	if e3.m.message != "2件の完了／未完了を切り替えました（z で元に戻す）" {
+		t.Errorf("message = %q", e3.m.message)
 	}
 }

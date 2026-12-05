@@ -129,3 +129,27 @@ func TestListWithTags(t *testing.T) {
 	_, _, err = e.ListWithTags(ListParams{Status: "x"})
 	wantInputError(t, err, "status")
 }
+
+func TestUndoEmpty(t *testing.T) {
+	e := newEnv(t)
+	e.add(t, AddParams{Title: "a", Priority: 1})
+	res, err := e.StepPriority(true, 1) // すでに 1（高）なので変わらない
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Undo.Empty() {
+		t.Error("何も変わらなかった操作の Undo は空")
+	}
+	res, _ = e.StepPriority(false, 1)
+	if res.Undo.Empty() {
+		t.Error("変わった操作の Undo は空ではない")
+	}
+	add, _ := e.Add(AddParams{Title: "b"})
+	if add.Undo.Empty() {
+		t.Error("新規作成の Undo は空ではない")
+	}
+	var nilUndo *Undo
+	if !nilUndo.Empty() {
+		t.Error("nil は空")
+	}
+}
