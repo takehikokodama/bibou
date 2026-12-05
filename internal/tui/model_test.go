@@ -741,3 +741,23 @@ func TestNoticesAfterActions(t *testing.T) {
 		t.Errorf("message = %q", e3.m.message)
 	}
 }
+
+func TestEnterInDetailEditsBody(t *testing.T) {
+	e := newEnv(t, titles("a")...)
+	e.m.execEditor = fakeEditor("詳細から書いた本文\n")
+	e.press("enter") // 一覧の Enter は詳細を開く
+	if e.m.mode != modeDetail {
+		t.Fatal("詳細が開かない")
+	}
+	cmd := e.press("enter") // 詳細の Enter は本文の編集
+	if cmd == nil {
+		t.Fatal("エディタを開かない")
+	}
+	e.m.Update(cmd())
+	if got := e.get(1).Body; got != "詳細から書いた本文" {
+		t.Errorf("body = %q", got)
+	}
+	if e.m.mode != modeDetail {
+		t.Error("編集のあとも詳細画面のまま")
+	}
+}

@@ -296,7 +296,7 @@ func (m *Model) viewDetail() string {
 	}
 	lines = append(lines, styleFaint.Render(strings.Repeat("─", max(1, min(m.width, 40)))))
 	if it.Body == "" {
-		lines = append(lines, styleFaint.Render("（本文なし。E で編集）"))
+		lines = append(lines, styleFaint.Render("（本文なし。Enter か E で編集）"))
 	} else {
 		lines = append(lines, strings.Split(it.Body, "\n")...)
 	}
@@ -337,7 +337,7 @@ var helpRows = [][2]string{
 	{"z", "直前の操作を元に戻す"},
 	{"+ / -", "優先度を上げる／下げる"},
 	{"S", "並び順を切り替える"},
-	{"E", "本文を $EDITOR で編集する"},
+	{"E", "本文を $EDITOR で編集する（詳細画面では Enter でも）"},
 	{"?", "キー一覧（Esc で閉じる）"},
 	{"q", "終了（y で確定。Ctrl+C はすぐに終了）"},
 }

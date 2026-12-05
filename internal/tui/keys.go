@@ -69,6 +69,7 @@ var detailKeys = map[string]action{
 	"e": actDone, "#": actDelete, "s": actStar, "l": actLabel, "b": actDue,
 	"+": actPriUp, "-": actPriDown, "E": actEditBody, "z": actUndo,
 	"u": actBack, "esc": actBack, "?": actHelp, "q": actQuit, "ctrl+c": actQuit,
+	"enter": actEditBody, // 一覧の Enter で詳細、詳細の Enter で本文の編集（決定事項 45）
 }
 
 var helpKeys = map[string]action{
