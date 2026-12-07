@@ -99,6 +99,9 @@ type Model struct {
 
 	// execEditor はエディタで path を開くコマンドを作る。テストでは差し替える。
 	execEditor func(path string, done func(error) tea.Msg) tea.Cmd
+
+	// cursorAt は、描いている画面で端末のカーソルを置く位置。入力欄がなければ nil。View のたびに作り直す
+	cursorAt *tea.Position
 }
 
 func newModel(a *app.App) (*Model, error) {

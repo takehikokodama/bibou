@@ -101,25 +101,23 @@ func (in *lineInput) insert(rs []rune) {
 	in.pos += len(rs)
 }
 
-// View は入力欄を描く。フォーカスがあればカーソルの位置の文字を反転させる。空なら Placeholder を薄く出す。
+// View は入力欄を描く。空なら Placeholder を薄く出す。
+// カーソルは描かない。端末の本物のカーソルを CursorX の位置に置く（日本語入力の変換がそこに出るように。決定事項 60）。
 func (in *lineInput) View() string {
-	if len(in.value) == 0 && !in.focused {
+	if len(in.value) == 0 {
 		if in.Placeholder == "" {
 			return in.Prompt
 		}
-		return in.Prompt + styleFaint.Render(in.Placeholder)
+		ph := in.Placeholder
+		if in.focused {
+			ph = " " + ph // カーソルと重ならないように1桁あける
+		}
+		return in.Prompt + styleFaint.Render(ph)
 	}
-	if !in.focused {
-		return in.Prompt + string(in.value)
-	}
-	before := string(in.value[:in.pos])
-	cur, after := " ", ""
-	if in.pos < len(in.value) {
-		cur, after = string(in.value[in.pos]), string(in.value[in.pos+1:])
-	}
-	s := in.Prompt + before + styleCursor.Render(cur) + after
-	if len(in.value) == 0 && in.Placeholder != "" {
-		s += styleFaint.Render(" " + in.Placeholder)
-	}
-	return s
+	return in.Prompt + string(in.value)
+}
+
+// CursorX は、入力欄の左端（Prompt を含む）からカーソルまでの桁数。全角は2桁。
+func (in *lineInput) CursorX() int {
+	return displayWidth(in.Prompt + string(in.value[:in.pos]))
 }

@@ -59,6 +59,7 @@ func truncate(s string, w int) string {
 }
 
 func (m *Model) View() tea.View {
+	m.cursorAt = nil
 	var body string
 	switch m.mode {
 	case modeDetail:
@@ -76,6 +77,10 @@ func (m *Model) View() tea.View {
 	}
 	v := tea.NewView(body)
 	v.AltScreen = true
+	// 入力欄があれば、端末のカーソルをそこに置く（決定事項 60）
+	if p := m.cursorAt; p != nil {
+		v.Cursor = tea.NewCursor(min(p.X, max(0, m.width-1)), p.Y)
+	}
 	return v
 }
 
@@ -143,6 +148,21 @@ func (m *Model) layout(lines []string) string {
 	}
 	for len(lines) < h {
 		lines = append(lines, "")
+	}
+	// 本文の中のカーソル（フォーム）は本文の行で数えているので、パンくずリストの分ずらす。
+	// 下の入力欄（検索・期限）は footer の最初の行
+	if m.cursorAt != nil {
+		if m.cursorAt.Y < h {
+			m.cursorAt.Y += headerHeight
+		} else {
+			m.cursorAt = nil
+		}
+	}
+	if m.mode == modeSearch {
+		m.cursorAt = &tea.Position{X: m.search.CursorX(), Y: headerHeight + h}
+	}
+	if m.mode == modeDue {
+		m.cursorAt = &tea.Position{X: m.due.CursorX(), Y: headerHeight + h}
 	}
 	out := append([]string{m.breadcrumb()}, lines...)
 	return strings.Join(append(out, foot...), "\n")
@@ -539,6 +559,9 @@ func (m *Model) viewForm() string {
 			if i == f.focus {
 				value = styleCursor.Render(value) + styleFaint.Render("  スペースで切り替え")
 			}
+		}
+		if i == f.focus && i != fieldStar {
+			m.cursorAt = &tea.Position{X: displayWidth(mark+label) + f.fields[i].CursorX(), Y: len(lines)}
 		}
 		lines = append(lines, truncate(mark+label+value, m.width))
 	}

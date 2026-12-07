@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- In TUI input fields, the text being converted by a Japanese input method (IME) now appears where you type, not at the bottom right of the screen. The fields use the terminal's real cursor.
+
 ## [0.2.0] - 2026-12-07
 
 ### Changed

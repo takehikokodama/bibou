@@ -103,7 +103,26 @@ func TestLineInputView(t *testing.T) {
 	if got := ansi.Strip(v); !strings.HasPrefix(got, "期限: ab") {
 		t.Errorf("view = %q", got)
 	}
-	if v == ansi.Strip(v) {
-		t.Error("フォーカスがあればカーソルを反転表示する")
+	// カーソルは端末の本物のカーソルで出すので、文字は反転させない（日本語入力の変換がカーソルの位置に出るように。決定事項 60）
+	if v != ansi.Strip(v) {
+		t.Errorf("偽のカーソルを描いている: %q", v)
+	}
+}
+
+// CursorX はカーソルの位置（入力欄の左端からの桁数。全角は2桁）。
+func TestLineInputCursorX(t *testing.T) {
+	in := newInput("期限: ")
+	in.Focus()
+	if got := in.CursorX(); got != 6 {
+		t.Errorf("空: %d", got)
+	}
+	in.SetValue("日本a")
+	if got := in.CursorX(); got != 11 {
+		t.Errorf("末尾: %d", got)
+	}
+	in.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	in.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if got := in.CursorX(); got != 8 {
+		t.Errorf("2つ左: %d", got)
 	}
 }

@@ -357,6 +357,64 @@ func TestNewItemRow(t *testing.T) {
 	}
 }
 
+// 入力欄があるときは、端末の本物のカーソルを入力の位置に置く。日本語入力の変換はそこに出る（決定事項 60）。
+func TestRealCursorAtInput(t *testing.T) {
+	e := newEnv(t, app.AddParams{Title: "見積もり"})
+	// wantCursorAfter はカーソルがあり、その行のカーソルより左が before であることを確かめる。
+	wantCursorAfter := func(before string) {
+		t.Helper()
+		v := e.m.View()
+		if v.Cursor == nil {
+			t.Fatalf("カーソルがない（%q の後ろのはず）", before)
+		}
+		lines := strings.Split(ansi.Strip(v.Content), "\n")
+		y, x := v.Cursor.Y, v.Cursor.X
+		if y < 0 || y >= len(lines) {
+			t.Fatalf("y=%d は画面の外", y)
+		}
+		if got := ansi.Truncate(lines[y], x, ""); got != before {
+			t.Errorf("カーソルの左 = %q, want %q（x=%d y=%d 行=%q）", got, before, x, y, lines[y])
+		}
+	}
+	noCursor := func() {
+		t.Helper()
+		if c := e.m.View().Cursor; c != nil {
+			t.Errorf("入力欄がないのにカーソルがある: %+v", c)
+		}
+	}
+
+	noCursor() // 一覧
+
+	// 新規作成のフォーム
+	e.press("c")
+	wantCursorAfter("> タイトル  ")
+	e.typeText("日本")
+	wantCursorAfter("> タイトル  日本")
+	e.press("down")
+	e.typeText("wo")
+	wantCursorAfter("> タグ      wo")
+	e.press("esc")
+
+	// 編集のフォーム（上に説明の行がある）。スターの欄ではカーソルを出さない
+	e.press("r")
+	wantCursorAfter("> タイトル  見積もり")
+	e.press("down", "down", "down", "down")
+	noCursor()
+	e.press("down")
+	wantCursorAfter("> source    ")
+	e.press("esc")
+
+	// 検索と期限は下の入力欄
+	e.press("/")
+	e.typeText("見")
+	wantCursorAfter("/見")
+	e.press("esc", "b")
+	e.typeText("fri")
+	wantCursorAfter("期限: fri")
+	e.press("esc")
+	noCursor()
+}
+
 func TestMoveCursor(t *testing.T) {
 	e := newEnv(t, titles("a", "b", "c")...) // 同じ優先度・期限なので新しい順に 3, 2, 1
 	if e.cursorID() != 3 {
