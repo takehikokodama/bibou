@@ -57,7 +57,7 @@ bibou
 | --- | --- |
 | `bibou` | TUI を開く |
 | `bibou add <タイトル> [-t タグ,...] [-p 0-3] [-d 期限] [-b 本文 \| -e]` | 項目を追加する。`-e` を付けるとエディタで本文を書ける |
-| `bibou ls [-t タグ] [-q 検索語] [--status open\|done\|deleted\|all] [--due today\|week\|overdue] [--star] [--sort pri\|due\|created\|title] [-r]` | 一覧を表示する。既定は未完了のみで、優先度→期限→作成日の順 |
+| `bibou ls [-t タグ] [-q 検索語] [--status open\|done\|deleted\|all] [--due today\|week\|overdue] [--star] [--sort pri\|due\|created\|title] [-r]` | 一覧を表示する。既定は未完了のみで、優先度→期限→新しい順 |
 | `bibou show <id>` | 項目を表示する |
 | `bibou edit <id> [--title タイトル] [-b 本文 \| -e] [-t タグ,...] [-p 0-3] [-d 期限\|none] [--star \| --no-star] [--source 文字列]` | 項目を編集する。`-t` は今のタグを置き換える（`-t ""` ですべて外す）。`--source ""` で source を外す |
 | `bibou done <id...>` / `bibou reopen <id...>` | 完了にする／未完了に戻す |
@@ -97,7 +97,7 @@ bibou
 | --- | --- |
 | `j` / `k`、`↓` / `↑` | 下へ／上へ移動 |
 | `o` / `Enter` | 詳細を開く |
-| `c` | 新規作成（タイトル・タグ・優先度・期限。`Ctrl+E` でエディタを開いて本文を書く） |
+| `c` | 新規作成（タイトル・タグ・優先度・期限。`Ctrl+E` でエディタを開いて本文を書く）。タグの一覧では、そのタグがはじめから入る |
 | `e` | 完了にする（完了一覧では未完了に戻す。「すべて」では項目ごとに切り替える） |
 | `#` | 削除済みにする（削除済み一覧では元に戻す） |
 | `s` | スターの切り替え |

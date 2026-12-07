@@ -405,7 +405,7 @@ func TestRemoveAndRestore(t *testing.T) {
 		}
 	}
 	items, _ := e.List(ListParams{Status: "deleted"})
-	if !reflect.DeepEqual(ids(items), []int64{1, 2}) {
+	if !reflect.DeepEqual(ids(items), []int64{2, 1}) {
 		t.Errorf("--status deleted = %v", ids(items))
 	}
 
@@ -473,12 +473,12 @@ func TestListFiltersAndSort(t *testing.T) {
 		p    ListParams
 		want []int64
 	}{
-		// 既定：未完了のみ、優先度(1→2→3→0)→期限(近い順、なしは最後)→作成日(古い順)
+		// 既定：未完了のみ、優先度(1→2→3→0)→期限(近い順、なしは最後)→id の降順（決定事項 55）
 		{"既定", ListParams{}, []int64{2, 4, 7, 5, 6, 3, 10, 1}},
 		{"逆順", ListParams{Reverse: true}, []int64{1, 10, 3, 6, 5, 7, 4, 2}},
 		{"done", ListParams{Status: "done"}, []int64{8}},
 		{"deleted", ListParams{Status: "deleted"}, []int64{9}},
-		{"all", ListParams{Status: "all"}, []int64{2, 4, 7, 8, 5, 6, 3, 10, 1}},
+		{"all は同じ優先度・期限なら新しい順", ListParams{Status: "all"}, []int64{2, 4, 8, 7, 5, 6, 3, 10, 1}},
 		{"タグ", ListParams{Tag: "work"}, []int64{2, 1}},
 		{"検索は大文字小文字を区別せず本文とsourceも探す", ListParams{Query: "report"}, []int64{6, 3}},
 		{"タイトルの検索", ListParams{Query: "期限なし"}, []int64{7, 6}},
@@ -493,6 +493,44 @@ func TestListFiltersAndSort(t *testing.T) {
 		{"組み合わせ", ListParams{Status: "all", Due: "week", Sort: "due", Reverse: true}, []int64{5, 4, 3, 2}},
 		{"組み合わせ2", ListParams{Tag: "work", Due: "overdue", Query: "高"}, []int64{2}},
 		{"該当なし", ListParams{Tag: "home", Due: "today"}, []int64{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items, err := e.List(tt.p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ids(items); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// 優先度と期限が同じものは id の降順（新しい順）に並ぶ。ほかの並び順でも、同じ値なら最後は id の降順（決定事項 55）。
+func TestListTiesNewestFirst(t *testing.T) {
+	e := newEnv(t)
+	add := func(p AddParams) {
+		e.add(t, p)
+		e.advance(time.Minute)
+	}
+	add(AddParams{Title: "同じ", Priority: 1})                    // 1
+	add(AddParams{Title: "同じ", Priority: 1})                    // 2
+	add(AddParams{Title: "同じ", Priority: 1, Due: "2026-12-10"}) // 3
+	add(AddParams{Title: "同じ", Priority: 1, Due: "2026-12-10"}) // 4
+	add(AddParams{Title: "同じ", Priority: 0})                    // 5
+	add(AddParams{Title: "同じ", Priority: 0})                    // 6
+	add(AddParams{Title: "同じ", Priority: 1, Due: "2026-12-08"}) // 7
+	tests := []struct {
+		name string
+		p    ListParams
+		want []int64
+	}{
+		{"既定", ListParams{}, []int64{7, 4, 3, 2, 1, 6, 5}},
+		{"逆順は全体を逆にする", ListParams{Reverse: true}, []int64{5, 6, 1, 2, 3, 4, 7}},
+		{"sort due", ListParams{Sort: "due"}, []int64{7, 4, 3, 2, 1, 6, 5}},
+		{"sort title は同じタイトルなら既定の順", ListParams{Sort: "title"}, []int64{7, 4, 3, 2, 1, 6, 5}},
+		{"sort created は作成日の古い順のまま", ListParams{Sort: "created"}, []int64{1, 2, 3, 4, 5, 6, 7}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

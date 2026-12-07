@@ -425,6 +425,10 @@ func (m *Model) do(act action) tea.Cmd {
 		return m.search.Focus()
 	case actCreate:
 		m.form = newCreateForm(m.tags)
+		// タグの一覧からなら、そのタグをはじめから入れておく（決定事項 56）。ホームは一覧を選ぶ画面なので入れない
+		if m.mode != modeHome && m.kind == kindTag {
+			m.form.fields[fieldTags].SetValue(m.tag)
+		}
 		m.formReturn = m.mode
 		m.mode = modeCreate
 		return m.form.focusCmd()

@@ -166,35 +166,35 @@ func TestListShowsOpenItemsInDefaultOrder(t *testing.T) {
 }
 
 func TestMoveCursor(t *testing.T) {
-	e := newEnv(t, titles("a", "b", "c")...)
-	if e.cursorID() != 1 {
+	e := newEnv(t, titles("a", "b", "c")...) // 同じ優先度・期限なので新しい順に 3, 2, 1
+	if e.cursorID() != 3 {
 		t.Fatalf("最初のカーソルは先頭: %d", e.cursorID())
 	}
 	e.press("j", "j", "j")
-	if e.cursorID() != 3 {
+	if e.cursorID() != 1 {
 		t.Errorf("末尾で止まる: %d", e.cursorID())
 	}
 	e.press("k", "up", "k")
-	if e.cursorID() != 1 {
+	if e.cursorID() != 3 {
 		t.Errorf("先頭で止まる: %d", e.cursorID())
 	}
 }
 
 func TestDoneRemovesFromOpenListAndUndo(t *testing.T) {
 	e := newEnv(t, titles("a", "b", "c")...)
-	e.press("j", "e") // b を完了
+	e.press("j", "e") // 3, 2, 1 の2番目の b を完了
 	if e.get(2).Status != model.StatusDone {
 		t.Fatal("完了になっていない")
 	}
-	e.wantIDs(1, 3)
-	if e.cursorID() != 3 {
+	e.wantIDs(3, 1)
+	if e.cursorID() != 1 {
 		t.Errorf("カーソルは次の項目へ: %d", e.cursorID())
 	}
 	e.press("z")
 	if e.get(2).Status != model.StatusOpen {
 		t.Fatal("z で戻らない")
 	}
-	e.wantIDs(1, 2, 3)
+	e.wantIDs(3, 2, 1)
 }
 
 func TestUndoMultipleSteps(t *testing.T) {
@@ -215,22 +215,22 @@ func TestDoneListReopens(t *testing.T) {
 	e := newEnv(t, titles("a", "b")...)
 	e.app.Done(1, 2)
 	e.press("g", "d")
-	e.wantIDs(1, 2)
+	e.wantIDs(2, 1)
 	if !strings.Contains(e.view(), "完了") {
 		t.Error("状態行が完了一覧になっていない")
 	}
 	e.press("e")
-	if e.get(1).Status != model.StatusOpen {
+	if e.get(2).Status != model.StatusOpen {
 		t.Error("完了一覧の e は未完了に戻す")
 	}
-	e.wantIDs(2)
+	e.wantIDs(1)
 }
 
 func TestAllListTogglesPerItem(t *testing.T) {
 	e := newEnv(t, titles("a", "b")...)
 	e.app.Done(2)
 	e.press("g", "a")
-	e.wantIDs(1, 2)
+	e.wantIDs(2, 1)
 	e.press("*", "a", "e")
 	if e.get(1).Status != model.StatusDone || e.get(2).Status != model.StatusOpen {
 		t.Error("すべての一覧では項目ごとに切り替える")
@@ -239,15 +239,15 @@ func TestAllListTogglesPerItem(t *testing.T) {
 
 func TestDeleteAndRestore(t *testing.T) {
 	e := newEnv(t, titles("a", "b")...)
-	e.press("#")
-	if !e.get(1).Deleted() {
+	e.press("#") // 先頭の b（新しい順）
+	if !e.get(2).Deleted() {
 		t.Fatal("削除の印が付かない")
 	}
-	e.wantIDs(2)
-	e.press("g", "t")
 	e.wantIDs(1)
+	e.press("g", "t")
+	e.wantIDs(2)
 	e.press("#") // 削除済み一覧では復元
-	if e.get(1).Deleted() {
+	if e.get(2).Deleted() {
 		t.Error("削除済み一覧の # は復元する")
 	}
 	e.wantIDs()
@@ -291,13 +291,13 @@ func TestStarAndPriority(t *testing.T) {
 	if !e.get(1).Star || !e.get(2).Star {
 		t.Error("混ざっていれば全件に付く")
 	}
-	e.press("+", "+")
-	if e.get(1).Priority != 2 {
-		t.Errorf("+ を2回: %d", e.get(1).Priority)
+	e.press("+", "+") // カーソルは先頭の b
+	if e.get(2).Priority != 2 {
+		t.Errorf("+ を2回: %d", e.get(2).Priority)
 	}
 	e.press("-", "-", "-")
-	if e.get(1).Priority != 0 {
-		t.Errorf("- で なし まで下がる: %d", e.get(1).Priority)
+	if e.get(2).Priority != 0 {
+		t.Errorf("- で なし まで下がる: %d", e.get(2).Priority)
 	}
 }
 
@@ -325,20 +325,20 @@ func TestSearchFiltersLive(t *testing.T) {
 	e := newEnv(t, app.AddParams{Title: "見積もり"}, app.AddParams{Title: "資料", Body: "見積もりを添付"}, app.AddParams{Title: "週報"})
 	e.press("/")
 	e.typeText("見積")
-	e.wantIDs(1, 2)
+	e.wantIDs(2, 1)
 	e.press("enter")
-	e.wantIDs(1, 2)
+	e.wantIDs(2, 1)
 	if !strings.Contains(e.view(), "見積") {
 		t.Error("状態行に検索語が出ない")
 	}
 	// 確定したあとも絞り込みは残り、j/k などの操作ができる
 	e.press("j")
-	if e.cursorID() != 2 {
+	if e.cursorID() != 1 {
 		t.Errorf("cursor = %d", e.cursorID())
 	}
 	// もう一度 / を押して Esc で解除
 	e.press("/", "esc")
-	e.wantIDs(1, 2, 3)
+	e.wantIDs(3, 2, 1)
 }
 
 func TestHomeMenu(t *testing.T) {
@@ -401,7 +401,7 @@ func TestHomeMenu(t *testing.T) {
 
 	// すべて = 未完了の一覧
 	e.press("h", "k", "k", "k", "k", "enter")
-	e.wantIDs(1, 2, 4)
+	e.wantIDs(4, 2, 1)
 }
 
 func TestHomeKeyFromAnywhere(t *testing.T) {
@@ -566,6 +566,52 @@ func TestCreateWithPrefix(t *testing.T) {
 	}
 }
 
+// タグの一覧から新規作成すると、そのタグがはじめから入っている。消したり足したりできる（決定事項 56）。
+// 「すべて」「タグなし」の一覧とホームからは入れない。
+func TestCreateInTagListPrefillsTag(t *testing.T) {
+	e := newEnvAtHome(t)
+	// ホーム: すべて, home, meeting, work, タグなし
+	e.press("j", "j", "enter") // meeting の一覧
+	e.press("c")
+	if got := e.m.form.fields[fieldTags].Value(); got != "meeting" {
+		t.Fatalf("タグの欄 = %q, want meeting", got)
+	}
+	e.typeText("定例")
+	e.press("enter")
+	it := e.get(1)
+	if it.Title != "2026-12-04 定例" || !slices.Equal(it.Tags, []string{"meeting"}) {
+		t.Errorf("作成された項目: %+v（接頭辞もふつうに付く）", it)
+	}
+	e.wantIDs(1)
+
+	// 入っているタグに足せる
+	e.press("c")
+	e.typeText("週報")
+	e.press("down")
+	e.typeText(",work")
+	e.press("enter")
+	if it := e.get(2); !slices.Equal(it.Tags, []string{"meeting", "work"}) {
+		t.Errorf("tags = %v", it.Tags)
+	}
+
+	// ホームでは、カーソルがタグの行にあっても入れない
+	e.press("h", "c")
+	if e.m.mode != modeCreate || e.m.form.fields[fieldTags].Value() != "" {
+		t.Errorf("ホームの c: mode=%v タグの欄=%q", e.m.mode, e.m.form.fields[fieldTags].Value())
+	}
+	e.press("esc")
+
+	// 「すべて」と「タグなし」の一覧でも入れない
+	for _, keys := range [][]string{{"g", "a"}, {"h", "j", "j", "j", "j", "enter"}} {
+		e.press(keys...)
+		e.press("c")
+		if e.m.mode != modeCreate || e.m.form.fields[fieldTags].Value() != "" {
+			t.Errorf("%v のあとの c: mode=%v タグの欄=%q", keys, e.m.mode, e.m.form.fields[fieldTags].Value())
+		}
+		e.press("esc")
+	}
+}
+
 func TestCreateValidation(t *testing.T) {
 	e := newEnv(t)
 	e.press("c", "down")
@@ -625,7 +671,8 @@ func fakeEditor(content string) func(path string, done func(error) tea.Msg) tea.
 }
 
 func TestDetailView(t *testing.T) {
-	e := newEnv(t, app.AddParams{Title: "a", Body: "本文です", Source: "notes/mtg/1204.md"}, app.AddParams{Title: "b"})
+	// a を後に作り、新しい順で先頭に来るようにする（a が id 2）
+	e := newEnv(t, app.AddParams{Title: "b"}, app.AddParams{Title: "a", Body: "本文です", Source: "notes/mtg/1204.md"})
 	e.press("enter")
 	if e.m.mode != modeDetail {
 		t.Fatal("詳細が開かない")
@@ -637,11 +684,11 @@ func TestDetailView(t *testing.T) {
 		}
 	}
 	e.press("s") // スターは詳細画面のまま
-	if !e.get(1).Star || e.m.mode != modeDetail {
+	if !e.get(2).Star || e.m.mode != modeDetail {
 		t.Error("s のあとも詳細画面のまま")
 	}
 	e.press("e") // 一覧から外れるので一覧に戻り、次の項目へ
-	if e.m.mode != modeList || e.cursorID() != 2 {
+	if e.m.mode != modeList || e.cursorID() != 1 {
 		t.Errorf("mode=%v cursor=%d", e.m.mode, e.cursorID())
 	}
 	e.press("o", "u")
@@ -670,7 +717,7 @@ func TestHelpAndQuit(t *testing.T) {
 
 func TestReloadKeepsCursorAndSelection(t *testing.T) {
 	e := newEnv(t, titles("b", "c", "d")...)
-	e.press("j", "x") // c を選び、カーソルも c
+	e.press("j", "x") // 新しい順で d, c, b。c を選び、カーソルも c
 	// ほかのプロセス（CLI）が書き込んだ
 	if _, err := e.app.Add(app.AddParams{Title: "a", Priority: 1}); err != nil {
 		t.Fatal(err)
@@ -679,7 +726,7 @@ func TestReloadKeepsCursorAndSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.m.Update(reloadMsg{})
-	e.wantIDs(4, 2, 3)
+	e.wantIDs(4, 3, 2)
 	if e.cursorID() != 2 {
 		t.Errorf("カーソルは同じ項目に残る: %d", e.cursorID())
 	}
@@ -815,9 +862,10 @@ func TestQuitAsksForConfirmation(t *testing.T) {
 func TestNoticesAfterActions(t *testing.T) {
 	// 操作のたびに、何をしたかと元に戻し方を状態行に出す（決定事項 44）
 	e := newEnv(t,
-		app.AddParams{Title: "見積もり", Tags: []string{"work"}},
-		app.AddParams{Title: "資料"},
+		// 新しい順に並ぶので、見積もりを最後に作って先頭にする
 		app.AddParams{Title: "週報"},
+		app.AddParams{Title: "資料"},
+		app.AddParams{Title: "見積もり", Tags: []string{"work"}},
 	)
 	tests := []struct {
 		keys []string
@@ -954,7 +1002,7 @@ func TestEditFieldsForm(t *testing.T) {
 }
 
 func TestEditFieldsFormErrorsAndCancel(t *testing.T) {
-	e := newEnv(t, titles("a", "b")...)
+	e := newEnv(t, titles("b", "a")...) // 新しい順で a（id 2）が先頭
 	// 未登録のタグはエラーで、フォームに残る
 	e.press("r", "down")
 	e.typeText("wrk")
@@ -964,7 +1012,7 @@ func TestEditFieldsFormErrorsAndCancel(t *testing.T) {
 	}
 	// Esc で取り消す
 	e.press("esc")
-	if e.m.mode != modeList || len(e.get(1).Tags) != 0 {
+	if e.m.mode != modeList || len(e.get(2).Tags) != 0 {
 		t.Error("Esc で取り消せない")
 	}
 	// 複数を選択しているときは開かない
@@ -976,8 +1024,8 @@ func TestEditFieldsFormErrorsAndCancel(t *testing.T) {
 	e.press("*", "n", "enter", "r")
 	e.typeText("!")
 	e.press("enter")
-	if e.m.mode != modeDetail || e.get(1).Title != "a!" {
-		t.Errorf("mode=%v title=%q", e.m.mode, e.get(1).Title)
+	if e.m.mode != modeDetail || e.get(2).Title != "a!" {
+		t.Errorf("mode=%v title=%q", e.m.mode, e.get(2).Title)
 	}
 	// 何も変えずに保存
 	e.press("r", "enter")
@@ -992,7 +1040,7 @@ func TestDetailScrollsLongBody(t *testing.T) {
 	for i := 1; i <= 100; i++ {
 		lines = append(lines, fmt.Sprintf("本文の%03d行目", i))
 	}
-	e := newEnv(t, app.AddParams{Title: "長い本文", Body: strings.Join(lines, "\n")}, app.AddParams{Title: "b"})
+	e := newEnv(t, app.AddParams{Title: "b"}, app.AddParams{Title: "長い本文", Body: strings.Join(lines, "\n")}) // 新しい順で先頭
 	e.m.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
 	e.press("enter")
 	v := e.view()

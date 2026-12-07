@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Items with the same priority and due date are now listed newest first (by id, descending), in both the TUI and `bibou ls`. Previously they were oldest first.
+- In the TUI, creating an item from a tag's list fills in that tag.
+
 ## [0.1.0] - 2026-12-05
 
 First release.

@@ -59,7 +59,7 @@ bibou
 | --- | --- |
 | `bibou` | Open the TUI |
 | `bibou add <title> [-t tag,...] [-p 0-3] [-d due] [-b body \| -e]` | Add an item. `-e` writes the body in your editor |
-| `bibou ls [-t tag] [-q text] [--status open\|done\|deleted\|all] [--due today\|week\|overdue] [--star] [--sort pri\|due\|created\|title] [-r]` | List items. Open items only by default, sorted by priority, then due date, then creation date |
+| `bibou ls [-t tag] [-q text] [--status open\|done\|deleted\|all] [--due today\|week\|overdue] [--star] [--sort pri\|due\|created\|title] [-r]` | List items. Open items only by default, sorted by priority, then due date, then newest first |
 | `bibou show <id>` | Show an item |
 | `bibou edit <id> [--title title] [-b body \| -e] [-t tag,...] [-p 0-3] [-d due\|none] [--star \| --no-star] [--source text]` | Edit an item. `-t` replaces all tags (`-t ""` removes them); `--source ""` clears the source |
 | `bibou done <id...>` / `bibou reopen <id...>` | Mark done / reopen |
@@ -99,7 +99,7 @@ Run `bibou` with no arguments. It opens on the home screen, which lists "All", e
 | --- | --- |
 | `j` / `k`, `↓` / `↑` | Move down / up |
 | `o` / `Enter` | Open the item |
-| `c` | Create an item (title, tags, priority, due; `Ctrl+E` writes the body in your editor) |
+| `c` | Create an item (title, tags, priority, due; `Ctrl+E` writes the body in your editor). In a tag's list, that tag is filled in |
 | `e` | Mark done (reopen in the done list; toggle each item in "All") |
 | `#` | Move to the trash (restore in the trash list) |
 | `s` | Toggle the star |

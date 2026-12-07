@@ -144,13 +144,13 @@ func matches(it *model.Item, lowerQuery string) bool {
 }
 
 // SortItems は key（pri / due / created / title、空なら pri）で並べる。
-// 同じ値のものは既定の順（優先度→期限→作成日）、最後に id で並べる。reverse なら全体を逆にする。
+// 同じ値のものは既定の順（優先度→期限）、最後に id の降順（新しい順。決定事項 55）で並べる。reverse なら全体を逆にする。
 func SortItems(items []*model.Item, key string, reverse bool) {
 	if key == "" {
 		key = "pri"
 	}
 	keys := []string{key}
-	for _, k := range []string{"pri", "due", "created"} {
+	for _, k := range []string{"pri", "due"} {
 		if k != key {
 			keys = append(keys, k)
 		}
@@ -161,7 +161,7 @@ func SortItems(items []*model.Item, key string, reverse bool) {
 				return c
 			}
 		}
-		return cmpInt(x.ID, y.ID)
+		return cmpInt(y.ID, x.ID)
 	})
 	if reverse {
 		slices.Reverse(items)
