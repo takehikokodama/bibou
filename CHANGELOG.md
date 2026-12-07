@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The TUI shows a breadcrumb from the home screen at the top of every screen.
+- Lists of open items in the TUI start with a "＋ 新規作成" (new item) row, where the cursor starts. Press `Enter` on it to create an item.
 - Lists in the TUI and tables printed by the CLI show the creation time of each item in the last column.
 
 ## [0.1.0] - 2026-12-05

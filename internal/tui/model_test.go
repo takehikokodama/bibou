@@ -54,6 +54,7 @@ func newEnv(t *testing.T, items ...app.AddParams) *env {
 	m.width, m.height = 100, 30
 	e := &env{t: t, app: a, m: m}
 	e.press("enter") // 起動するとホームが開くので、「すべて」（未完了の一覧）を開く
+	e.press("j")     // カーソルは先頭の「＋ 新規作成」の行にあるので、最初の項目へ（決定事項 59）
 	return e
 }
 
@@ -186,7 +187,7 @@ func TestListShowsCreated(t *testing.T) {
 		}
 		return displayWidth(plain[:i])
 	}
-	lines := strings.Split(e.view(), "\n")
+	lines := strings.Split(e.view(), "\n")[2:] // パンくずリストと新規作成の行の下
 	c2 := col(lines[0], "2026-12-03 18:30")
 	c1 := col(lines[1], "2026-12-04 21:00")
 	if c1 != c2 {
@@ -203,6 +204,159 @@ func TestListShowsCreated(t *testing.T) {
 	}
 }
 
+// homeTo はホームに戻り、i 番目の行（0: すべて, 1: home, 2: meeting, 3: work, 4: タグなし）にカーソルを置く。
+func (e *env) homeTo(i int) {
+	e.press("h")
+	for range len(e.m.home) {
+		e.press("k")
+	}
+	for range i {
+		e.press("j")
+	}
+}
+
+// firstLine は画面の一番上の行（パンくずリスト）。
+func (e *env) firstLine() string {
+	return ansi.Strip(strings.SplitN(e.view(), "\n", 2)[0])
+}
+
+func (e *env) wantCrumb(want string) {
+	e.t.Helper()
+	if got := e.firstLine(); got != want {
+		e.t.Errorf("パンくず = %q, want %q", got, want)
+	}
+}
+
+// どの画面でも一番上の行に、ホームからのパンくずリストを出す（決定事項 58）。
+func TestBreadcrumb(t *testing.T) {
+	e := newEnvAtHome(t, app.AddParams{Title: "見積もり", Tags: []string{"work"}}, app.AddParams{Title: "b"})
+	e.wantCrumb("ホーム")
+	e.press("c")
+	e.wantCrumb("ホーム › 新規作成")
+	e.press("esc", "?")
+	e.wantCrumb("ホーム › キー一覧")
+	e.press("esc")
+
+	// ホーム: すべて, home, meeting, work, タグなし
+	e.press("j", "j", "j", "enter")
+	e.wantCrumb("ホーム › work")
+	e.press("j", "enter")
+	e.wantCrumb("ホーム › work › #1 見積もり")
+	e.press("?")
+	e.wantCrumb("ホーム › work › #1 見積もり › キー一覧")
+	e.press("esc", "r")
+	e.wantCrumb("ホーム › work › #1 見積もり › 編集")
+	e.press("esc", "l")
+	e.wantCrumb("ホーム › work › #1 見積もり › タグの付け外し")
+	e.press("esc", "u", "l")
+	e.wantCrumb("ホーム › work › タグの付け外し")
+	e.press("esc", "c")
+	e.wantCrumb("ホーム › work › 新規作成")
+	e.press("esc", "/")
+	e.wantCrumb("ホーム › work")
+	e.press("esc")
+
+	for _, tt := range []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"g", "i"}, "ホーム › すべて"},
+		{[]string{"g", "a"}, "ホーム › すべて（完了を含む）"},
+		{[]string{"g", "d"}, "ホーム › 完了"},
+		{[]string{"g", "t"}, "ホーム › 削除済み"},
+		{[]string{"h", "j", "j", "j", "j", "enter"}, "ホーム › タグなし"},
+	} {
+		e.press(tt.keys...)
+		e.wantCrumb(tt.want)
+	}
+
+	// 狭い画面では切る
+	e.press("g", "i", "j", "j", "enter")
+	e.m.width = 12
+	if w := displayWidth(e.firstLine()); w > 12 {
+		t.Errorf("幅 %d: %q", w, e.firstLine())
+	}
+}
+
+// 未完了の一覧（ホームから開くすべて・タグ・タグなし）では、先頭が「＋ 新規作成」の行で、開いたときのカーソルはそこにある。
+// Enter（o）で新規作成のフォームを開く。項目への操作はこの行では何もしない（決定事項 59）。
+func TestNewItemRow(t *testing.T) {
+	e := newEnvAtHome(t, app.AddParams{Title: "a", Tags: []string{"work"}}, app.AddParams{Title: "b"})
+	e.press("enter") // すべて
+	listLine := func(i int) string { return ansi.Strip(strings.Split(e.view(), "\n")[1+i]) }
+	if e.cursorID() != 0 || !strings.Contains(listLine(0), "＋ 新規作成") {
+		t.Fatalf("先頭が新規作成の行でカーソルがない: cursor=%d %q", e.cursorID(), listLine(0))
+	}
+	if !strings.Contains(listLine(1), "b") || !strings.Contains(listLine(2), "a") {
+		t.Errorf("項目はその下: %q %q", listLine(1), listLine(2))
+	}
+	if !strings.Contains(e.view(), "2件") {
+		t.Error("件数に新規作成の行を数えない")
+	}
+	// 項目への操作は何もしない
+	e.press("e", "s", "#", "x", "+", "r", "l", "b")
+	if e.m.mode != modeList || len(e.m.selected) != 0 || e.get(1).Status != model.StatusOpen || e.get(2).Star || e.get(2).Deleted() {
+		t.Errorf("新規作成の行で項目が変わった: mode=%v selected=%v", e.m.mode, e.m.selected)
+	}
+	// 上下の移動
+	e.press("k")
+	if e.cursorID() != 0 {
+		t.Error("先頭で止まる")
+	}
+	e.press("j")
+	if e.cursorID() != 2 {
+		t.Errorf("j で最初の項目へ: %d", e.cursorID())
+	}
+	e.press("k")
+	if e.cursorID() != 0 {
+		t.Error("k で新規作成の行へ戻る")
+	}
+	// Enter で新規作成
+	e.press("enter")
+	if e.m.mode != modeCreate {
+		t.Fatalf("Enter で新規作成が開かない: mode=%v", e.m.mode)
+	}
+	e.typeText("c")
+	e.press("enter")
+	if e.m.mode != modeList || e.cursorID() != 3 {
+		t.Errorf("作成したらその項目にカーソル: mode=%v cursor=%d", e.m.mode, e.cursorID())
+	}
+
+	// タグの一覧では、そのタグが入ったフォームを開く。o でも開く
+	e.homeTo(3)
+	e.press("enter", "o") // work
+	if e.m.mode != modeCreate || e.m.form.fields[fieldTags].Value() != "work" {
+		t.Errorf("mode=%v タグの欄=%q", e.m.mode, e.m.form.fields[fieldTags].Value())
+	}
+	e.press("esc")
+
+	// 項目のない一覧でも新規作成の行を出す
+	e.homeTo(2)
+	e.press("enter") // meeting
+	if v := e.view(); !strings.Contains(v, "＋ 新規作成") || strings.Contains(v, "項目はありません") {
+		t.Errorf("空の一覧:\n%s", v)
+	}
+
+	// 最後の項目を完了にして一覧が空になったら、カーソルは新規作成の行に
+	e.homeTo(3)
+	e.press("enter", "j", "e") // work の一覧は a だけ
+	if e.cursorID() != 0 || e.m.mode != modeList {
+		t.Errorf("cursor=%d", e.cursorID())
+	}
+
+	// 完了・削除済み・完了を含むすべての一覧には出さず、カーソルは最初の項目
+	for _, keys := range [][]string{{"g", "a"}, {"g", "d"}, {"g", "t"}} {
+		e.press(keys...)
+		if strings.Contains(e.view(), "＋ 新規作成") {
+			t.Errorf("%v の一覧に新規作成の行がある", keys)
+		}
+	}
+	e.press("g", "a")
+	if e.cursorID() == 0 {
+		t.Error("g→a の一覧のカーソルは最初の項目")
+	}
+}
+
 func TestMoveCursor(t *testing.T) {
 	e := newEnv(t, titles("a", "b", "c")...) // 同じ優先度・期限なので新しい順に 3, 2, 1
 	if e.cursorID() != 3 {
@@ -212,9 +366,9 @@ func TestMoveCursor(t *testing.T) {
 	if e.cursorID() != 1 {
 		t.Errorf("末尾で止まる: %d", e.cursorID())
 	}
-	e.press("k", "up", "k")
-	if e.cursorID() != 3 {
-		t.Errorf("先頭で止まる: %d", e.cursorID())
+	e.press("k", "up", "k", "k")
+	if e.cursorID() != 0 || !e.m.onNewRow() {
+		t.Errorf("先頭の新規作成の行で止まる: %d", e.cursorID())
 	}
 }
 
@@ -452,7 +606,7 @@ func TestHomeKeyFromAnywhere(t *testing.T) {
 		t.Errorf("mode=%v query=%q selected=%v", e.m.mode, e.m.query, e.m.selected)
 	}
 	// 詳細画面から
-	e.press("enter", "enter")
+	e.press("enter", "j", "enter") // 一覧の先頭は新規作成の行なので、項目へ動いてから開く
 	if e.m.mode != modeDetail {
 		t.Fatal("詳細が開かない")
 	}

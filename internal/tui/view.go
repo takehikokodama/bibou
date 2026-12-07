@@ -131,42 +131,127 @@ func (m *Model) fillStatus(s string) string {
 	return styleStatus.Render(s)
 }
 
-// layout は本文の行を画面の高さに収めて、下の行とつなぐ。
+// headerHeight は画面の上に出す行（パンくずリスト）の数。
+const headerHeight = 1
+
+// layout は一番上にパンくずリストを置き、本文の行を画面の高さに収めて、下の行とつなぐ。
 func (m *Model) layout(lines []string) string {
 	foot := m.footer()
-	h := max(1, m.height-len(foot))
+	h := max(1, m.height-len(foot)-headerHeight)
 	if len(lines) > h {
 		lines = lines[:h]
 	}
 	for len(lines) < h {
 		lines = append(lines, "")
 	}
-	return strings.Join(append(lines, foot...), "\n")
+	out := append([]string{m.breadcrumb()}, lines...)
+	return strings.Join(append(out, foot...), "\n")
+}
+
+// ---- パンくずリスト（決定事項 58） ----
+
+// breadcrumb はホームから今の画面までの道筋。画面の幅で切る。
+func (m *Model) breadcrumb() string {
+	return styleBold.Render(truncate(strings.Join(m.crumbs(m.mode), " › "), m.width))
+}
+
+// crumbs は画面 md のパンくずリストの各段。
+func (m *Model) crumbs(md mode) []string {
+	switch md {
+	case modeHome:
+		return []string{"ホーム"}
+	case modeDetail:
+		return append(m.crumbs(modeList), m.itemCrumb(m.detailID))
+	case modeHelp:
+		return append(m.crumbs(m.helpReturn), "キー一覧")
+	case modeCreate:
+		return append(m.crumbs(m.formReturn), "新規作成")
+	case modeEdit:
+		c := m.crumbs(m.formReturn)
+		if m.formReturn != modeDetail {
+			c = append(c, m.itemCrumb(m.form.editID))
+		}
+		return append(c, "編集")
+	case modeDue:
+		return m.crumbs(m.underlying())
+	case modeLabel:
+		return append(m.crumbs(m.underlying()), "タグの付け外し")
+	}
+	return []string{"ホーム", m.listLabel()} // 一覧と検索
+}
+
+// underlying は、期限やタグの入力を開いている画面（詳細画面か一覧）。
+func (m *Model) underlying() mode {
+	if m.fromDetail {
+		return modeDetail
+	}
+	return modeList
+}
+
+// listLabel はパンくずリストでの一覧の名前。ホームの行と同じ名前にする。
+func (m *Model) listLabel() string {
+	switch m.kind {
+	case kindOpen:
+		return "すべて"
+	case kindAll:
+		return "すべて（完了を含む）"
+	case kindTag:
+		return m.tag
+	}
+	return kindNames[m.kind]
+}
+
+func (m *Model) itemCrumb(id int64) string {
+	if i := m.indexOf(id); i >= 0 {
+		return fmt.Sprintf("#%d %s", id, m.items[i].Title)
+	}
+	return fmt.Sprintf("#%d", id)
 }
 
 func (m *Model) viewList() string {
 	foot := len(m.footer())
-	h := max(1, m.height-foot)
+	h := max(1, m.height-foot-headerHeight)
+	// 表示する行。新規作成の行があれば先頭に1行足す（決定事項 59）。offset と cur は表示する行で数える
+	top := 0
+	if m.hasNewRow() {
+		top = 1
+	}
+	n := len(m.items) + top
+	cur := m.cursor + top
 	// カーソルが見える範囲に表示を動かす
-	if m.cursor < m.offset {
-		m.offset = m.cursor
+	if cur < m.offset {
+		m.offset = cur
 	}
-	if m.cursor >= m.offset+h {
-		m.offset = m.cursor - h + 1
+	if cur >= m.offset+h {
+		m.offset = cur - h + 1
 	}
-	m.offset = max(0, min(m.offset, max(0, len(m.items)-h)))
+	m.offset = max(0, min(m.offset, max(0, n-h)))
 
 	var lines []string
-	if len(m.items) == 0 {
+	if n == 0 {
 		lines = append(lines, styleFaint.Render("  項目はありません（c で新規作成）"))
 	}
 	today := due.Format(m.app.Now())
-	end := min(len(m.items), m.offset+h)
-	cols := m.columns(m.items[m.offset:end])
-	for i := m.offset; i < end; i++ {
-		lines = append(lines, m.row(m.items[i], i == m.cursor, today, cols))
+	end := min(n, m.offset+h)
+	first := max(0, m.offset-top)
+	cols := m.columns(m.items[first:max(first, end-top)])
+	for d := m.offset; d < end; d++ {
+		if d < top {
+			lines = append(lines, m.newRow(cur == d))
+			continue
+		}
+		lines = append(lines, m.row(m.items[d-top], d == cur, today, cols))
 	}
 	return m.layout(lines)
+}
+
+// newRow は一覧の先頭の「＋ 新規作成」の行。タイトルの列にそろえる。
+func (m *Model) newRow(cursor bool) string {
+	s := truncate(strings.Repeat(" ", rowFixed)+"＋ 新規作成", m.width)
+	if cursor {
+		return styleCursor.Render(pad(s, m.width))
+	}
+	return styleFaint.Render(s)
 }
 
 // columnWidths は一覧の列の幅。表示している行の中で揃える。
@@ -348,7 +433,7 @@ func (m *Model) detailLines() []string {
 }
 
 // detailHeight は詳細画面で本文などに使える行数。
-func (m *Model) detailHeight() int { return max(1, m.height-m.footerHeight()) }
+func (m *Model) detailHeight() int { return max(1, m.height-m.footerHeight()-headerHeight) }
 
 // footerHeight は画面の下に出す行の数（footer と同じ数え方。状態行の中身は作らない）。
 func (m *Model) footerHeight() int {
@@ -396,7 +481,7 @@ func (m *Model) wrap(lines []string) []string {
 
 var helpRows = [][2]string{
 	{"j / k", "下へ／上へ移動"},
-	{"o / Enter", "詳細を開く"},
+	{"o / Enter", "詳細を開く（先頭の「＋ 新規作成」の行では新規作成）"},
 	{"u", "一覧に戻る"},
 	{"c", "新規作成"},
 	{"e", "完了にする（完了一覧では未完了に戻す）"},
@@ -424,7 +509,7 @@ var helpRows = [][2]string{
 }
 
 func (m *Model) viewHelp() string {
-	lines := []string{styleBold.Render("キー一覧"), ""}
+	var lines []string // 「キー一覧」はパンくずリストに出る
 	for _, r := range helpRows {
 		k := r[0] + strings.Repeat(" ", max(1, 16-displayWidth(r[0])))
 		lines = append(lines, truncate("  "+k+r[1], m.width))
@@ -434,11 +519,11 @@ func (m *Model) viewHelp() string {
 
 func (m *Model) viewForm() string {
 	f := &m.form
-	title := "新規作成"
+	// 「新規作成」「編集」はパンくずリストに出る
+	var lines []string
 	if f.editID != 0 {
-		title = fmt.Sprintf("編集  #%d（本文は E か詳細画面の Enter で編集）", f.editID)
+		lines = append(lines, styleFaint.Render(truncate("  本文は E か詳細画面の Enter で編集します", m.width)), "")
 	}
-	lines := []string{styleBold.Render(truncate(title, m.width)), ""}
 	for i := range f.fields {
 		label := fieldLabels[i] + strings.Repeat(" ", max(1, 10-displayWidth(fieldLabels[i])))
 		mark := "  "

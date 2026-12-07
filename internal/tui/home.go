@@ -70,7 +70,7 @@ func (m *Model) openHomeEntry() {
 }
 
 func (m *Model) viewHome() string {
-	lines := []string{styleBold.Render("ホーム"), ""}
+	var lines []string // 「ホーム」はパンくずリストに出る
 	w := 0
 	for _, en := range m.home {
 		w = max(w, displayWidth(en.label))

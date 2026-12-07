@@ -180,7 +180,7 @@ func (m *Model) applyFilter() {
 	if i := m.indexOf(curID); i >= 0 {
 		m.cursor = i
 	}
-	m.cursor = max(0, min(m.cursor, len(m.items)-1))
+	m.cursor = max(m.minCursor(), min(m.cursor, len(m.items)-1))
 	visible := map[int64]bool{}
 	for _, it := range m.items {
 		visible[it.ID] = true
@@ -199,7 +199,24 @@ func (m *Model) indexOf(id int64) int {
 	return slices.IndexFunc(m.items, func(it *model.Item) bool { return it.ID == id })
 }
 
-// current はカーソルの項目を返す。一覧が空なら nil。
+// hasNewRow は、一覧の先頭に「＋ 新規作成」の行を出すかどうか（決定事項 59）。
+// 作った項目がそのまま出る未完了の一覧（すべて・タグ・タグなし）だけに出す。
+func (m *Model) hasNewRow() bool {
+	return m.kind == kindOpen || m.kind == kindTag || m.kind == kindUntagged
+}
+
+// minCursor はカーソルの上の端。新規作成の行があれば -1（その行）、なければ 0。
+func (m *Model) minCursor() int {
+	if m.hasNewRow() {
+		return -1
+	}
+	return 0
+}
+
+// onNewRow はカーソルが「＋ 新規作成」の行にあるかどうか。
+func (m *Model) onNewRow() bool { return m.hasNewRow() && m.cursor < 0 }
+
+// current はカーソルの項目を返す。一覧が空か、カーソルが新規作成の行にあれば nil。
 func (m *Model) current() *model.Item {
 	if m.cursor < 0 || m.cursor >= len(m.items) {
 		return nil
@@ -240,7 +257,7 @@ func (m *Model) switchList(k listKind, tag string) {
 	m.kind, m.tag = k, tag
 	m.query = ""
 	m.search.SetValue("")
-	m.cursor, m.offset = 0, 0
+	m.cursor, m.offset = m.minCursor(), 0 // 新規作成の行があれば、そこから始める
 	clear(m.selected)
 	m.reload()
 }
@@ -355,7 +372,7 @@ func (m *Model) do(act action) tea.Cmd {
 			return nil
 		}
 		m.cursor = min(m.cursor+1, len(m.items)-1)
-		m.cursor = max(m.cursor, 0)
+		m.cursor = max(m.cursor, m.minCursor())
 	case actUp:
 		if m.mode == modeDetail {
 			m.scrollDetail(-1)
@@ -365,11 +382,14 @@ func (m *Model) do(act action) tea.Cmd {
 			m.homeCursor = max(m.homeCursor-1, 0)
 			return nil
 		}
-		m.cursor = max(m.cursor-1, 0)
+		m.cursor = max(m.cursor-1, m.minCursor())
 	case actOpen:
 		if m.mode == modeHome {
 			m.openHomeEntry()
 			return nil
+		}
+		if m.mode == modeList && m.onNewRow() {
+			return m.do(actCreate)
 		}
 		if it := m.current(); it != nil {
 			m.detailID = it.ID

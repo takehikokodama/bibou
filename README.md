@@ -91,14 +91,14 @@ bibou
 
 ## TUI
 
-Run `bibou` with no arguments. It opens on the home screen, which lists "All", each tag and "No tag" with their open item counts. Choose one to open its list. Each row shows the selection mark, star, priority, title, tags, due date and creation time (the creation time is hidden when the terminal is narrow). The shortcuts follow Gmail: think of the inbox as open items and the archive as done items.
+Run `bibou` with no arguments. It opens on the home screen, which lists "All", each tag and "No tag" with their open item counts. Choose one to open its list. The top line of every screen shows where you are, such as `ホーム › work › #12 Review the estimate`. In lists of open items, the first row is "＋ 新規作成" (new item) and the cursor starts there: press `Enter` on it to create an item. Each row shows the selection mark, star, priority, title, tags, due date and creation time (the creation time is hidden when the terminal is narrow). The shortcuts follow Gmail: think of the inbox as open items and the archive as done items.
 
 ### List
 
 | Key | Action |
 | --- | --- |
 | `j` / `k`, `↓` / `↑` | Move down / up |
-| `o` / `Enter` | Open the item |
+| `o` / `Enter` | Open the item (on the "＋ 新規作成" row, create an item) |
 | `c` | Create an item (title, tags, priority, due; `Ctrl+E` writes the body in your editor). In a tag's list, that tag is filled in |
 | `e` | Mark done (reopen in the done list; toggle each item in "All") |
 | `#` | Move to the trash (restore in the trash list) |
