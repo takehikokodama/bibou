@@ -165,6 +165,44 @@ func TestListShowsOpenItemsInDefaultOrder(t *testing.T) {
 	}
 }
 
+// 一覧の右端に作成日時を出す。期限のない行でも同じ位置にそろえる。
+// 狭くてタイトルが20桁を切るときは出さない（決定事項 57）。
+func TestListShowsCreated(t *testing.T) {
+	e := newEnv(t, app.AddParams{Title: "期限なし"})
+	e.app.Now = func() time.Time { return baseTime.Add(-26*time.Hour - 30*time.Minute) }
+	if _, err := e.app.Add(app.AddParams{Title: "期限あり", Due: "2026-12-10", Tags: []string{"work"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.app.Now = func() time.Time { return baseTime }
+	e.m.Update(reloadMsg{})
+	e.wantIDs(2, 1) // 期限ありが先
+
+	col := func(line, s string) int {
+		t.Helper()
+		plain := ansi.Strip(line)
+		i := strings.Index(plain, s)
+		if i < 0 {
+			t.Fatalf("%q がない: %q", s, plain)
+		}
+		return displayWidth(plain[:i])
+	}
+	lines := strings.Split(e.view(), "\n")
+	c2 := col(lines[0], "2026-12-03 18:30")
+	c1 := col(lines[1], "2026-12-04 21:00")
+	if c1 != c2 {
+		t.Errorf("作成日時の位置がそろわない: %d と %d\n%s\n%s", c2, c1, lines[0], lines[1])
+	}
+	if col(lines[0], "2026-12-10") >= c2 {
+		t.Error("作成日時は期限の右")
+	}
+
+	// 狭い画面では出さない
+	e.m.width = 40
+	if v := e.view(); strings.Contains(v, "21:00") || !strings.Contains(v, "期限なし") {
+		t.Errorf("狭い画面:\n%s", v)
+	}
+}
+
 func TestMoveCursor(t *testing.T) {
 	e := newEnv(t, titles("a", "b", "c")...) // 同じ優先度・期限なので新しい順に 3, 2, 1
 	if e.cursorID() != 3 {

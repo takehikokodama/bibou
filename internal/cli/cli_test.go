@@ -130,8 +130,8 @@ func TestAddFlagsAnywhere(t *testing.T) {
 func TestAddText(t *testing.T) {
 	e := newEnv(t)
 	out := e.mustRun("add", "資料を探す")
-	want := "  ID  P  ★  タイトル    タグ  期限\n" +
-		"   1  -     資料を探す\n"
+	want := "  ID  P  ★  タイトル    タグ  期限  作成\n" +
+		"   1  -     資料を探す              2026-12-04 21:00\n"
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}
@@ -222,10 +222,10 @@ func TestLsText(t *testing.T) {
 	seed(e)
 	out := e.mustRun("ls")
 	want := "" +
-		"  ID  P  ★  タイトル         タグ            期限\n" +
-		"   1  1     見積もり         work,project-a  2026-12-01 !\n" +
-		"   2  1  ★  2026-12-04 定例  meeting         2026-12-10\n" +
-		"   3  2     資料を探す\n" +
+		"  ID  P  ★  タイトル         タグ            期限          作成\n" +
+		"   1  1     見積もり         work,project-a  2026-12-01 !  2026-12-04 21:00\n" +
+		"   2  1  ★  2026-12-04 定例  meeting         2026-12-10    2026-12-04 21:00\n" +
+		"   3  2     資料を探す                                     2026-12-04 21:00\n" +
 		"3件\n"
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
@@ -235,16 +235,16 @@ func TestLsText(t *testing.T) {
 	e.mustRun("rm", "3")
 	out = e.mustRun("ls", "--status", "all", "--sort", "created")
 	want = "" +
-		"  ID  P  ★  タイトル         タグ            期限\n" +
-		"   1  1     見積もり         work,project-a  2026-12-01 !\n" +
-		"   2  1  ★  2026-12-04 定例  meeting         2026-12-10\n" +
-		"✓  4  3     報告書           work            2026-12-04\n" +
+		"  ID  P  ★  タイトル         タグ            期限          作成\n" +
+		"   1  1     見積もり         work,project-a  2026-12-01 !  2026-12-04 21:00\n" +
+		"   2  1  ★  2026-12-04 定例  meeting         2026-12-10    2026-12-04 21:00\n" +
+		"✓  4  3     報告書           work            2026-12-04    2026-12-04 21:00\n" +
 		"3件\n"
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}
 	out = e.mustRun("ls", "--status", "deleted")
-	if !strings.Contains(out, "×  3  2     資料を探す") {
+	if !strings.Contains(out, "×  3  2     資料を探す"+strings.Repeat(" ", 14)+"2026-12-04 21:00") {
 		t.Errorf("got\n%s", out)
 	}
 }
@@ -461,8 +461,8 @@ func TestDoneText(t *testing.T) {
 	e := newEnv(t)
 	e.mustRun("add", "a")
 	out := e.mustRun("done", "1")
-	want := "  ID  P  ★  タイトル  タグ  期限\n" +
-		"✓  1  -     a\n"
+	want := "  ID  P  ★  タイトル  タグ  期限  作成\n" +
+		"✓  1  -     a                     2026-12-04 21:00\n"
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}
@@ -675,9 +675,9 @@ func TestImport(t *testing.T) {
 		t.Fatalf("code=%d stderr=%s", r.code, r.stderr)
 	}
 	want := "" +
-		"  ID  P  ★  タイトル        タグ     期限\n" +
-		"   1  1     見積もりを送る  meeting  2026-12-10\n" +
-		"   2  -     資料を探す\n" +
+		"  ID  P  ★  タイトル        タグ     期限        作成\n" +
+		"   1  1     見積もりを送る  meeting  2026-12-10  2026-12-04 21:00\n" +
+		"   2  -     資料を探す                           2026-12-04 21:00\n" +
 		"2件を取り込みました\n"
 	if r.stdout != want {
 		t.Errorf("got\n%s\nwant\n%s", r.stdout, want)

@@ -171,30 +171,51 @@ func (m *Model) viewList() string {
 
 // columnWidths は一覧の列の幅。表示している行の中で揃える。
 type columnWidths struct {
-	title, tags, due int
+	title, tags, due, created int
 }
 
 // rowFixed は、選択の印・スター・優先度とその前後の空白の幅（" ● ★ 1 "）。
 const rowFixed = 7
 
-// columns は表示する行から列の幅を決める。期限とタグの幅を先に取り（タグは画面の3分の1まで）、残りをタイトルに使う。
+// createdFormat は一覧の作成日時の形。createdWidth はその幅。
+const (
+	createdFormat = "2006-01-02 15:04"
+	createdWidth  = len(createdFormat)
+)
+
+// minTitleWithCreated より狭いタイトルしか残らないときは、作成日時を出さない（決定事項 57）。
+const minTitleWithCreated = 20
+
+// columns は表示する行から列の幅を決める。期限・作成日時とタグの幅を先に取り（タグは残りの3分の1まで）、残りをタイトルに使う。
+// 作成日時を入れるとタイトルが狭くなりすぎるときは、作成日時を出さない。
 func (m *Model) columns(items []*model.Item) columnWidths {
 	var c columnWidths
+	tagsW := 0
 	for _, it := range items {
 		if it.Due != "" {
 			c.due = max(c.due, displayWidth(it.Due))
 		}
-		c.tags = max(c.tags, displayWidth(strings.Join(it.Tags, ",")))
+		tagsW = max(tagsW, displayWidth(strings.Join(it.Tags, ",")))
 	}
-	rest := m.width - rowFixed
-	if c.due > 0 {
-		rest -= c.due + 1
+	fit := func(created int) {
+		rest := m.width - rowFixed
+		if c.due > 0 {
+			rest -= c.due + 1
+		}
+		if created > 0 {
+			rest -= created + 1
+		}
+		c.created = created
+		c.tags = min(tagsW, max(0, rest/3))
+		if c.tags > 0 {
+			rest -= c.tags + 1
+		}
+		c.title = max(4, rest)
 	}
-	c.tags = min(c.tags, max(0, rest/3))
-	if c.tags > 0 {
-		rest -= c.tags + 1
+	fit(createdWidth)
+	if c.title < minTitleWithCreated {
+		fit(0)
 	}
-	c.title = max(4, rest)
 	return c
 }
 
@@ -202,7 +223,7 @@ func pad(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-displayWidth(s)))
 }
 
-// row は一覧の1行。左から 選択の印・スター・優先度・タイトル・タグ・期限。
+// row は一覧の1行。左から 選択の印・スター・優先度・タイトル・タグ・期限・作成日時。
 func (m *Model) row(it *model.Item, cursor bool, today string, c columnWidths) string {
 	sel := " "
 	if m.selected[it.ID] {
@@ -233,12 +254,15 @@ func (m *Model) row(it *model.Item, cursor bool, today string, c columnWidths) s
 		}
 		line += " " + tags + strings.Repeat(" ", max(0, c.tags-displayWidth(tagsPlain)))
 	}
-	if c.due > 0 && it.Due != "" {
+	if c.due > 0 {
 		d := it.Due
 		if it.Due < today && it.Status == model.StatusOpen && !cursor {
 			d = styleOverdue.Render(d) // 期限切れは赤
 		}
-		line += " " + d
+		line += " " + d + strings.Repeat(" ", max(0, c.due-displayWidth(it.Due)))
+	}
+	if c.created > 0 {
+		line += " " + it.Created.Format(createdFormat)
 	}
 	if it.Status == model.StatusDone && m.kind != kindDone && !cursor {
 		line = styleFaint.Render(ansi.Strip(line)) // 未完了と混ざる一覧では、完了を薄く出す

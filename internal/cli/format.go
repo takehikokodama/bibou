@@ -61,26 +61,30 @@ func appendPad(b []byte, n int) []byte {
 	return b
 }
 
+// timeFmt は作成・更新の日時の形。
+const timeFmt = "2006-01-02 15:04"
+
 func overdue(it *model.Item, today string) bool {
 	return it.Status == model.StatusOpen && it.Due != "" && it.Due < today
 }
 
 // formatTable は ls などの表を作る。
 //
-//	  ID  P  ★  タイトル         タグ            期限
-//	   1  1     見積もり         work,project-a  2026-12-01 !
-//	✓  4  3     報告書           work            2026-12-04
+//	  ID  P  ★  タイトル         タグ            期限          作成
+//	   1  1     見積もり         work,project-a  2026-12-01 !  2026-12-04 21:00
+//	✓  4  3     報告書           work            2026-12-04    2026-12-03 09:30
 //
 // 先頭の印は、完了が ✓、削除済みが ×。期限切れ（未完了のもの）は期限の後ろに ! を付ける。
+// 作成は作成日時（決定事項 57）。
 func formatTable(items []*model.Item, now time.Time) string {
 	today := now.Format("2006-01-02")
 	type row struct {
-		mark, pri, star, due string
-		id, title, tags      cell
+		mark, pri, star, created string
+		id, title, tags, due     cell
 	}
 	rows := make([]row, 0, len(items)+1)
-	rows = append(rows, row{mark: " ", id: newCell("ID"), pri: "P", star: "★", title: newCell("タイトル"), tags: newCell("タグ"), due: "期限"})
-	idW, titleW, tagsW := rows[0].id.w, rows[0].title.w, rows[0].tags.w
+	rows = append(rows, row{mark: " ", id: newCell("ID"), pri: "P", star: "★", title: newCell("タイトル"), tags: newCell("タグ"), due: newCell("期限"), created: "作成"})
+	idW, titleW, tagsW, dueW := rows[0].id.w, rows[0].title.w, rows[0].tags.w, rows[0].due.w
 	for _, it := range items {
 		r := row{mark: " ", id: newCell(strconv.FormatInt(it.ID, 10)), pri: "-", star: " "}
 		switch {
@@ -100,13 +104,16 @@ func formatTable(items []*model.Item, now time.Time) string {
 			r.title = newCell(width.Truncate(it.Title, maxTitleWidth, "…"))
 		}
 		r.tags = newCell(strings.Join(it.Tags, ","))
-		r.due = it.Due
+		d := it.Due
 		if overdue(it, today) {
-			r.due += " !"
+			d += " !"
 		}
+		r.due = cell{d, len(d)} // 期限は ASCII だけ
+		r.created = it.Created.Format(timeFmt)
 		idW = max(idW, r.id.w)
 		titleW = max(titleW, r.title.w)
 		tagsW = max(tagsW, r.tags.w)
+		dueW = max(dueW, r.due.w)
 		rows = append(rows, r)
 	}
 
@@ -126,7 +133,9 @@ func formatTable(items []*model.Item, now time.Time) string {
 		b = appendPad(b, titleW-r.title.w+2)
 		b = append(b, r.tags.s...)
 		b = appendPad(b, tagsW-r.tags.w+2)
-		b = append(b, r.due...)
+		b = append(b, r.due.s...)
+		b = appendPad(b, dueW-r.due.w+2)
+		b = append(b, r.created...)
 		out.Write(bytes.TrimRight(b, " "))
 		out.WriteByte('\n')
 	}
@@ -174,7 +183,6 @@ func formatDetail(it *model.Item, now time.Time) string {
 	}
 	field("期限:", d)
 
-	const timeFmt = "2006-01-02 15:04"
 	field("作成:", it.Created.Format(timeFmt))
 	field("更新:", it.Updated.Format(timeFmt))
 	if it.DeletedAt != nil {
