@@ -91,7 +91,7 @@ bibou
 
 ## TUI
 
-Run `bibou` with no arguments. It opens on the home screen, which lists "All", each tag and "No tag" with their open item counts. Choose one to open its list. The top line of every screen shows where you are, such as `ホーム › work › #12 Review the estimate`. In lists of open items, the first row is "＋ 新規作成" (new item) and the cursor starts there: press `Enter` on it to create an item. Each row shows the ID, selection mark, star, priority, title, tags, due date and creation time (the creation time is hidden when the terminal is narrow). The shortcuts follow Gmail: think of the inbox as open items and the archive as done items.
+Run `bibou` with no arguments. It opens on the home screen, which lists "All", each tag and "No tag" with their open item counts, and below them "完了" (done) with the number of done items. Choose one to open its list. The top line of every screen shows where you are, such as `ホーム › work › #12 Review the estimate`. In lists of open items, the first row is "＋ 新規作成" (new item) and the cursor starts there: press `Enter` on it to create an item. Each row shows the ID, selection mark, star, priority, title, tags, due date and creation time (the creation time is hidden when the terminal is narrow). The shortcuts follow Gmail: think of the inbox as open items and the archive as done items.
 
 ### List
 
@@ -137,6 +137,7 @@ Run `bibou` with no arguments. It opens on the home screen, which lists "All", e
 | `j` / `k` | Move |
 | `Enter` / `o` | Open the list |
 | `c` | Create an item |
+| `+` / `-` | Move the tag under the cursor up / down. The order is saved and also used by `l`, tag completion and `bibou tag ls` |
 | `q` / `Esc` | Quit (asks for confirmation) |
 
 The TUI watches the data files and reloads when another process (for example the CLI) changes them, keeping the cursor and the selection.

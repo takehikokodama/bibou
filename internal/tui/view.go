@@ -104,7 +104,7 @@ func (m *Model) footer() []string {
 
 func (m *Model) statusLine() string {
 	if m.mode == modeHome || m.mode == modeCreate && m.formReturn == modeHome {
-		return m.fillStatus(" ホーム | Enter で開く | h でいつでもホームへ | ? でキー一覧")
+		return m.fillStatus(" ホーム | Enter で開く | +/- でタグを並べ替え | h でいつでもホームへ | ? でキー一覧")
 	}
 	parts := []string{kindNames[m.kind]}
 	if m.kind == kindTag {
@@ -531,7 +531,7 @@ var helpRows = [][2]string{
 	{"h / g → l", "ホーム（すべて・タグ・タグなしから一覧を選ぶ）"},
 	{"Esc", "詳細画面では一覧へ、一覧ではホームへ、ホームでは終了（q と同じ）"},
 	{"z", "直前の操作を元に戻す"},
-	{"+ / -", "優先度を上げる／下げる"},
+	{"+ / -", "優先度を上げる／下げる（ホームではタグの行を上へ／下へ動かす）"},
 	{"S", "並び順を切り替える"},
 	{"r", "タイトル・タグ・優先度・期限・スター・source を編集する"},
 	{"E", "本文を $EDITOR で編集する（詳細画面では Enter でも）"},

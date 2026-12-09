@@ -49,6 +49,7 @@ type Tag struct {
 	Description string
 	Color       string
 	Prefix      string
+	Order       int // ホームなどでの並び（1から）。0 は並びを決めていない（名前順で後ろ）。決定事項 63
 
 	extra map[string]jsontext.Value
 }
@@ -76,6 +77,7 @@ type tagJSON struct {
 	Description string                    `json:"description"`
 	Color       string                    `json:"color"`
 	Prefix      string                    `json:"prefix"`
+	Order       int                       `json:"order,omitzero"`
 	Extra       map[string]jsontext.Value `json:",embed"`
 }
 
@@ -109,7 +111,7 @@ func (it *Item) toJSON() *itemJSON {
 }
 
 func (tg *Tag) toJSON() *tagJSON {
-	return &tagJSON{Name: tg.Name, Description: tg.Description, Color: tg.Color, Prefix: tg.Prefix, Extra: tg.extra}
+	return &tagJSON{Name: tg.Name, Description: tg.Description, Color: tg.Color, Prefix: tg.Prefix, Order: tg.Order, Extra: tg.extra}
 }
 
 // MarshalJSON は encoding/json から使うためのもの。中身は Encode と同じ。
@@ -170,7 +172,7 @@ func (tg *Tag) UnmarshalJSON(data []byte) error {
 	if err := jsonv2.Unmarshal(data, &j, decodeOpts); err != nil {
 		return decodeError(err)
 	}
-	*tg = Tag{Name: j.Name, Description: j.Description, Color: j.Color, Prefix: j.Prefix, extra: j.Extra}
+	*tg = Tag{Name: j.Name, Description: j.Description, Color: j.Color, Prefix: j.Prefix, Order: max(0, j.Order), extra: j.Extra}
 	if !ValidTagName(tg.Name) {
 		return fmt.Errorf("タグ名が不正です: %q", tg.Name)
 	}

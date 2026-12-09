@@ -68,6 +68,15 @@ func (e *testEnv) itemsFile(t *testing.T) string {
 	return string(b)
 }
 
+func (e *testEnv) tagsFile(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(e.dir, store.TagsFile))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func ptr[T any](v T) *T { return &v }
 
 // sameJSON は保存される形で比べる（読み直した時刻は Location が変わるため DeepEqual では比べられない）。
@@ -844,5 +853,111 @@ func TestIOErrorIsNotInputError(t *testing.T) {
 	_, err := e.Add(AddParams{Title: "a"})
 	if err == nil || IsInput(err) || !store.IsIO(err) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// ---- タグの並び（決定事項 63） ----
+
+func tagOrder(t *testing.T, e *testEnv) string {
+	t.Helper()
+	usages, err := e.Tags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tags, err := e.ListWithTags(ListParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b []string
+	for _, u := range usages {
+		a = append(a, u.Tag.Name)
+	}
+	for _, tg := range tags {
+		b = append(b, tg.Name)
+	}
+	if strings.Join(a, ",") != strings.Join(b, ",") {
+		t.Errorf("Tags と ListWithTags で順番が違う: %v %v", a, b)
+	}
+	return strings.Join(a, ",")
+}
+
+func TestMoveTag(t *testing.T) {
+	e := newEnv(t)
+	for _, n := range []string{"c", "a", "b"} {
+		e.tag(t, n, TagParams{})
+	}
+	// 並べ替えるまでは名前順。並びは保存しない
+	if got := tagOrder(t, e); got != "a,b,c" {
+		t.Fatalf("はじめは名前順: %s", got)
+	}
+	if strings.Contains(e.tagsFile(t), "order") {
+		t.Error("並べ替えるまでは order を書かない")
+	}
+
+	// b を上へ。初めて動かしたときに、すべてのタグに今の並びで order を振る
+	res, err := e.MoveTag("b", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tagOrder(t, e); got != "b,a,c" {
+		t.Errorf("b を上へ: %s", got)
+	}
+	if n := strings.Count(e.tagsFile(t), `"order"`); n != 3 {
+		t.Errorf("order が %d 個", n)
+	}
+	// c を上へ、2回
+	e.MoveTag("c", true)
+	e.MoveTag("c", true)
+	if got := tagOrder(t, e); got != "c,b,a" {
+		t.Errorf("c を2回上へ: %s", got)
+	}
+	// 端ではそれ以上動かず、戻すものもない
+	r, err := e.MoveTag("c", true)
+	if err != nil || !r.Undo.Empty() {
+		t.Errorf("先頭で上へ: err=%v undo=%v", err, r.Undo)
+	}
+	r, err = e.MoveTag("a", false)
+	if err != nil || !r.Undo.Empty() {
+		t.Errorf("末尾で下へ: err=%v", err)
+	}
+	// 新しいタグは最後に加わる
+	e.tag(t, "aa", TagParams{})
+	if got := tagOrder(t, e); got != "c,b,a,aa" {
+		t.Errorf("新しいタグ: %s", got)
+	}
+	// 消したタグがあっても動かせる
+	if _, err := e.TagRemove("b"); err != nil {
+		t.Fatal(err)
+	}
+	e.MoveTag("aa", true)
+	if got := tagOrder(t, e); got != "c,aa,a" {
+		t.Errorf("消したあと: %s", got)
+	}
+
+	_, err = e.MoveTag("nope", true)
+	wantInputError(t, err, "nope")
+
+	// 最初の移動を戻すと、order のない名前順に戻る
+	e2 := newEnv(t)
+	for _, n := range []string{"c", "a", "b"} {
+		e2.tag(t, n, TagParams{})
+	}
+	res, _ = e2.MoveTag("b", true)
+	redo, err := e2.Undo(res.Undo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tagOrder(t, e2); got != "a,b,c" {
+		t.Errorf("戻す: %s", got)
+	}
+	if strings.Contains(e2.tagsFile(t), "order") {
+		t.Error("戻したら order も消える")
+	}
+	// 戻した操作をやり直せる
+	if _, err := e2.Undo(redo.Undo); err != nil {
+		t.Fatal(err)
+	}
+	if got := tagOrder(t, e2); got != "b,a,c" {
+		t.Errorf("やり直し: %s", got)
 	}
 }

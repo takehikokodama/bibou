@@ -110,3 +110,36 @@ func TestApplyPrefix(t *testing.T) {
 		})
 	}
 }
+
+// order はタグの並び（決定事項 63）。0（なし）なら書き出さない。
+func TestTagOrderRoundTrip(t *testing.T) {
+	in := `{"name":"work","description":"","color":"","prefix":"","order":3}`
+	var tg Tag
+	if err := tg.UnmarshalJSON([]byte(in)); err != nil {
+		t.Fatal(err)
+	}
+	if tg.Order != 3 {
+		t.Errorf("Order = %d", tg.Order)
+	}
+	out, _ := Encode(&tg)
+	if string(out) != in {
+		t.Errorf("got  %s\nwant %s", out, in)
+	}
+	out, _ = Encode(&Tag{Name: "work"})
+	if string(out) != `{"name":"work","description":"","color":"","prefix":""}` {
+		t.Errorf("order がなければ書かない: %s", out)
+	}
+}
+
+// SortTags は order のあるタグを order の順に、そのあとに order のないタグを名前順に並べる。
+func TestSortTags(t *testing.T) {
+	tags := []*Tag{{Name: "b"}, {Name: "z", Order: 2}, {Name: "a"}, {Name: "y", Order: 1}}
+	SortTags(tags)
+	var got []string
+	for _, tg := range tags {
+		got = append(got, tg.Name)
+	}
+	if want := []string{"y", "z", "a", "b"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

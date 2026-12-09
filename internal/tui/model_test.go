@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -264,8 +265,14 @@ func TestBreadcrumb(t *testing.T) {
 		{[]string{"g", "a"}, "ホーム › すべて（完了を含む）"},
 		{[]string{"g", "d"}, "ホーム › 完了"},
 		{[]string{"g", "t"}, "ホーム › 削除済み"},
-		{[]string{"h", "j", "j", "j", "j", "enter"}, "ホーム › タグなし"},
+		{[]string{"home:4", "enter"}, "ホーム › タグなし"},
+		{[]string{"home:5", "enter"}, "ホーム › 完了"},
 	} {
+		if k, ok := strings.CutPrefix(tt.keys[0], "home:"); ok {
+			n, _ := strconv.Atoi(k)
+			e.homeTo(n)
+			tt.keys = tt.keys[1:]
+		}
 		e.press(tt.keys...)
 		e.wantCrumb(tt.want)
 	}
@@ -674,6 +681,89 @@ func TestHomeMenu(t *testing.T) {
 	// すべて = 未完了の一覧
 	e.press("h", "k", "k", "k", "k", "enter")
 	e.wantIDs(4, 2, 1)
+}
+
+// ホームの一番下に、空行をはさんで「完了」を置く。件数は完了した項目の数（決定事項 62）。
+func TestHomeDoneRow(t *testing.T) {
+	e := newEnvAtHome(t, app.AddParams{Title: "a"}, app.AddParams{Title: "b"}, app.AddParams{Title: "c"})
+	e.app.Done(1, 2)
+	e.app.Remove(2) // 削除済みは数えない
+	e.m.Update(reloadMsg{})
+	last := e.m.home[len(e.m.home)-1]
+	if last.label != "完了" || last.count != 1 {
+		t.Fatalf("最後の行 = %+v", last)
+	}
+	lines := strings.Split(ansi.Strip(e.view()), "\n")
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "完了") })
+	if i < 2 || strings.TrimSpace(lines[i-1]) != "" || !strings.Contains(lines[i-2], "タグなし") {
+		t.Errorf("タグなしと完了の間に空行がない:\n%s", strings.Join(lines, "\n"))
+	}
+	e.homeTo(len(e.m.home) - 1)
+	e.press("enter")
+	e.wantIDs(1)
+	e.wantCrumb("ホーム › 完了")
+}
+
+// ホームでタグの行を + で上へ、- で下へ動かす。z で戻せる。タグ以外の行では何もしない（決定事項 63）。
+func TestHomeMoveTag(t *testing.T) {
+	e := newEnvAtHome(t, app.AddParams{Title: "a"})
+	names := func() string {
+		var out []string
+		for _, en := range e.m.home {
+			if en.kind == kindTag {
+				out = append(out, en.label)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(); got != "home,meeting,work" {
+		t.Fatalf("はじめは名前順: %s", got)
+	}
+	e.homeTo(3) // work
+	e.press("+")
+	if got := names(); got != "home,work,meeting" {
+		t.Errorf("+ で上へ: %s", got)
+	}
+	if e.m.home[e.m.homeCursor].label != "work" {
+		t.Errorf("カーソルは動かしたタグについていく: %s", e.m.home[e.m.homeCursor].label)
+	}
+	if e.m.message != "タグ work を上へ動かしました（z で元に戻す）" {
+		t.Errorf("message = %q", e.m.message)
+	}
+	e.press("+", "+") // 先頭のタグより上には行かない
+	if got := names(); got != "work,home,meeting" {
+		t.Errorf("先頭で止まる: %s", got)
+	}
+	if e.m.message != "変更はありません" {
+		t.Errorf("message = %q", e.m.message)
+	}
+	e.press("-")
+	if got := names(); got != "home,work,meeting" {
+		t.Errorf("- で下へ: %s", got)
+	}
+	e.press("z")
+	if got := names(); got != "work,home,meeting" {
+		t.Errorf("z で戻す: %s", got)
+	}
+	// タグ以外の行（すべて）では何もしない
+	e.homeTo(0)
+	e.press("-")
+	if got := names(); got != "work,home,meeting" || e.m.message != "" {
+		t.Errorf("すべての行の -: %s %q", got, e.m.message)
+	}
+	// タグの付け外しとフォームの補完も同じ並び
+	e.press("enter", "c")
+	if got := strings.Join(e.m.form.tagNames, ","); got != "work,home,meeting" {
+		t.Errorf("補完の候補: %s", got)
+	}
+	e.press("esc", "j", "l")
+	var picked []string
+	for _, tg := range e.m.picker.tags {
+		picked = append(picked, tg.Name)
+	}
+	if got := strings.Join(picked, ","); got != "work,home,meeting" {
+		t.Errorf("タグの付け外し: %s", got)
+	}
 }
 
 func TestHomeKeyFromAnywhere(t *testing.T) {

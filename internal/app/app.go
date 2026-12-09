@@ -151,8 +151,15 @@ func dedupe[T comparable](vs []T) []T {
 
 // Undo は操作を元に戻すための情報。操作で変わったフィールドとその前後の値を持つ。
 type Undo struct {
-	changes []change
-	created []int64 // 新規作成した項目。戻すときは削除の印を付ける（idは再利用しないため）
+	changes    []change
+	created    []int64     // 新規作成した項目。戻すときは削除の印を付ける（idは再利用しないため）
+	tagChanges []tagChange // タグの並び（order）の変更
+}
+
+// tagChange はタグの order の変更。戻すときは、order が after のままのタグだけ before に戻す。
+type tagChange struct {
+	name          string
+	before, after int
 }
 
 type change struct {
@@ -164,7 +171,7 @@ type change struct {
 // その後にほかのプロセスが変えたフィールドはそのまま残す。
 // 結果の Undo を使うと、元に戻した操作をやり直せる。
 func (a *App) Undo(u *Undo) (*Result, error) {
-	if u == nil || (len(u.changes) == 0 && len(u.created) == 0) {
+	if u.Empty() {
 		return &Result{Undo: &Undo{}}, nil
 	}
 	res := &Result{Undo: &Undo{}}
@@ -196,6 +203,13 @@ func (a *App) Undo(u *Undo) (*Result, error) {
 					it.DeletedAt = &now
 				}
 			})
+		}
+		// タグの並び。その後に消されたタグや、ほかで並びが変わったタグはそのままにする
+		for _, c := range u.tagChanges {
+			if tg := findTag(db, c.name); tg != nil && tg.Order == c.after {
+				tg.Order = c.before
+				res.Undo.tagChanges = append(res.Undo.tagChanges, tagChange{name: c.name, before: c.after, after: c.before})
+			}
 		}
 		return nil
 	})
@@ -267,5 +281,5 @@ func restoreFields(it, before, after *model.Item) {
 
 // Empty は戻すものがない（操作で何も変わらなかった）かを返す。
 func (u *Undo) Empty() bool {
-	return u == nil || len(u.changes) == 0 && len(u.created) == 0
+	return u == nil || len(u.changes) == 0 && len(u.created) == 0 && len(u.tagChanges) == 0
 }

@@ -2,8 +2,10 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -114,4 +116,23 @@ func ApplyPrefix(title string, templates []string, now time.Time) string {
 	}
 	b.WriteString(title)
 	return b.String()
+}
+
+// SortTags はタグを表示する順に並べる（決定事項 63）。
+// order のあるタグを order の順に、そのあとに order のないタグを名前順に並べる。
+func SortTags(tags []*Tag) { slices.SortStableFunc(tags, CompareTags) }
+
+// CompareTags は SortTags の順で x と y を比べる。
+func CompareTags(x, y *Tag) int {
+	switch {
+	case x.Order > 0 && y.Order > 0:
+		if c := cmp.Compare(x.Order, y.Order); c != 0 {
+			return c
+		}
+	case x.Order > 0:
+		return -1
+	case y.Order > 0:
+		return 1
+	}
+	return strings.Compare(x.Name, y.Name)
 }

@@ -468,8 +468,16 @@ func (m *Model) do(act action) tea.Cmd {
 	case actStar:
 		m.apply(m.app.ToggleStar, describeStar)
 	case actPriUp:
+		if m.mode == modeHome {
+			m.moveTag(true)
+			return nil
+		}
 		m.apply(func(ids ...int64) (*app.Result, error) { return m.app.StepPriority(true, ids...) }, describePriority(true))
 	case actPriDown:
+		if m.mode == modeHome {
+			m.moveTag(false)
+			return nil
+		}
 		m.apply(func(ids ...int64) (*app.Result, error) { return m.app.StepPriority(false, ids...) }, describePriority(false))
 	case actLabel:
 		return m.openLabel()

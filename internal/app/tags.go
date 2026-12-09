@@ -82,6 +82,13 @@ func (a *App) TagCreate(name string, p TagParams) (*model.Tag, error) {
 		if findTag(db, name) != nil {
 			return inputf("タグ %s はすでに登録されています", name)
 		}
+		// タグを並べ替えたことがあれば、新しいタグは最後に加える（決定事項 63）
+		for _, other := range db.Tags {
+			tg.Order = max(tg.Order, other.Order+1)
+		}
+		if tg.Order == 1 {
+			tg.Order = 0 // どのタグにも order がない（並べ替えたことがない）なら名前順のまま
+		}
 		db.Tags = append(db.Tags, tg)
 		return nil
 	})
@@ -141,7 +148,7 @@ func countUsage(db *store.DB, name string) int {
 	return n
 }
 
-// Tags は登録済みのタグを名前順に、使用件数（削除済みを含む）とともに返す。
+// Tags は登録済みのタグを並び（model.SortTags）の順に、使用件数（削除済みを含む）とともに返す。
 func (a *App) Tags() ([]TagUsage, error) {
 	db, err := a.load()
 	if err != nil {
@@ -151,6 +158,43 @@ func (a *App) Tags() ([]TagUsage, error) {
 	for _, tg := range db.Tags {
 		out = append(out, TagUsage{Tag: tg, Count: countUsage(db, tg.Name)})
 	}
-	slices.SortFunc(out, func(x, y TagUsage) int { return strings.Compare(x.Tag.Name, y.Tag.Name) })
+	slices.SortStableFunc(out, func(x, y TagUsage) int { return model.CompareTags(x.Tag, y.Tag) })
 	return out, nil
+}
+
+// MoveTag はタグの並びで name を1つ上（up）か下へ動かす（決定事項 63）。端ではそれ以上動かない。
+// まだ並べ替えたことがなければ、今の並び（名前順）ですべてのタグに order を振ってから動かす。
+func (a *App) MoveTag(name string, up bool) (*Result, error) {
+	res := &Result{Undo: &Undo{}}
+	err := a.update(func(db *store.DB) error {
+		if err := checkTags(db, []string{name}); err != nil {
+			return err
+		}
+		tags := slices.Clone(db.Tags)
+		model.SortTags(tags)
+		i := slices.IndexFunc(tags, func(tg *model.Tag) bool { return tg.Name == name })
+		j := i + 1
+		if up {
+			j = i - 1
+		}
+		if j < 0 || j >= len(tags) {
+			return nil
+		}
+		before := make([]int, len(tags))
+		for k, tg := range tags {
+			before[k] = tg.Order
+			tg.Order = k + 1
+		}
+		tags[i].Order, tags[j].Order = j+1, i+1
+		for k, tg := range tags {
+			if tg.Order != before[k] {
+				res.Undo.tagChanges = append(res.Undo.tagChanges, tagChange{name: tg.Name, before: before[k], after: tg.Order})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }

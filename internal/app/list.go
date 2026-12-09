@@ -41,14 +41,14 @@ func (a *App) List(p ListParams) ([]*model.Item, error) {
 	return items, err
 }
 
-// ListWithTags は List と同じ一覧に加えて、登録済みのタグの定義を名前順に返す。読み込みは1回で済む（TUI で使う）。
+// ListWithTags は List と同じ一覧に加えて、登録済みのタグの定義を並び（model.SortTags）の順に返す。読み込みは1回で済む（TUI で使う）。
 func (a *App) ListWithTags(p ListParams) ([]*model.Item, []*model.Tag, error) {
 	items, db, err := a.list(p)
 	if err != nil {
 		return nil, nil, err
 	}
 	tags := slices.Clone(db.Tags)
-	slices.SortFunc(tags, func(x, y *model.Tag) int { return strings.Compare(x.Name, y.Name) })
+	model.SortTags(tags)
 	return items, tags, nil
 }
 

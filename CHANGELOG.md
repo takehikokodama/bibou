@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The TUI home screen shows "完了" (done items) at the bottom.
+- Tags can be reordered on the TUI home screen with `+` / `-`. The order is saved as `order` in tags.jsonl and used everywhere tags are listed, including `bibou tag ls`.
 - Lists in the TUI show the ID of each item in the first column.
 
 ### Fixed

@@ -45,6 +45,12 @@ func (m *Model) refreshHome() error {
 		}
 	}
 	entries = append(entries, homeEntry{label: "タグなし", kind: kindUntagged, count: untagged})
+	// 完了は一番下に、空行をはさんで置く。件数は完了した項目の数（決定事項 62）
+	done, err := m.app.List(app.ListParams{Status: "done"})
+	if err != nil {
+		return err
+	}
+	entries = append(entries, homeEntry{label: "完了", kind: kindDone, count: len(done)})
 	m.home = entries
 	m.homeCursor = max(0, min(m.homeCursor, len(m.home)-1))
 	return nil
@@ -76,6 +82,9 @@ func (m *Model) viewHome() string {
 		w = max(w, displayWidth(en.label))
 	}
 	for i, en := range m.home {
+		if en.kind == kindDone {
+			lines = append(lines, "") // 未完了の一覧と、件数の意味が違う完了の間をあける
+		}
 		label := en.label + strings.Repeat(" ", w-displayWidth(en.label))
 		row := fmt.Sprintf("  %s  %6d", label, en.count)
 		switch {
@@ -89,4 +98,32 @@ func (m *Model) viewHome() string {
 		lines = append(lines, truncate(row, m.width))
 	}
 	return m.layout(lines)
+}
+
+// moveTag はカーソルのタグをホームの並びで1つ上（up）か下へ動かす。タグ以外の行では何もしない（決定事項 63）。
+// カーソルは動かしたタグについていく。
+func (m *Model) moveTag(up bool) {
+	if m.homeCursor >= len(m.home) || m.home[m.homeCursor].kind != kindTag {
+		return
+	}
+	name := m.home[m.homeCursor].tag
+	res, err := m.app.MoveTag(name, up)
+	if err != nil {
+		m.message = errorText(err)
+		return
+	}
+	if res.Undo.Empty() {
+		m.message = "変更はありません"
+		return
+	}
+	m.pushUndo(res.Undo)
+	dir := "下へ"
+	if up {
+		dir = "上へ"
+	}
+	m.message = fmt.Sprintf("タグ %s を%s動かしました%s", name, dir, undoHint)
+	m.reload()
+	if i := slices.IndexFunc(m.home, func(en homeEntry) bool { return en.kind == kindTag && en.tag == name }); i >= 0 {
+		m.homeCursor = i
+	}
 }

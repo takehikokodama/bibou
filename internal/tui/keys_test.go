@@ -121,6 +121,8 @@ func TestResolveHomeKeys(t *testing.T) {
 		{[]string{"g", "i"}, actGoOpen}, {[]string{"g", "a"}, actGoAll},
 		{[]string{"g", "d"}, actGoDone}, {[]string{"g", "t"}, actGoDeleted}, {[]string{"g", "l"}, actHome},
 		{[]string{"h"}, actNone},
+		// タグの行を上へ／下へ動かす（決定事項 63）
+		{[]string{"+"}, actPriUp}, {[]string{"-"}, actPriDown},
 	}
 	for _, tt := range tests {
 		var ks keyState
@@ -132,7 +134,7 @@ func TestResolveHomeKeys(t *testing.T) {
 			t.Errorf("%v: got %v, want %v", tt.keys, got, tt.want)
 		}
 	}
-	for _, k := range []string{"e", "#", "s", "l", "b", "x", "+", "-", "S", "E", "/", "*", "u", "r"} {
+	for _, k := range []string{"e", "#", "s", "l", "b", "x", "S", "E", "/", "*", "u", "r"} {
 		var ks keyState
 		if got := ks.resolve(screenHome, k); got != actNone {
 			t.Errorf("ホームの %q は何もしない: got %v", k, got)

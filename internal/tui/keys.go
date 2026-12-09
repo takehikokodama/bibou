@@ -87,7 +87,8 @@ var detailKeys = map[string]action{
 var homeKeys = map[string]action{
 	"j": actDown, "down": actDown, "k": actUp, "up": actUp, "enter": actOpen, "o": actOpen,
 	"c": actCreate, "z": actUndo, "?": actHelp, "q": actQuit, "ctrl+c": actQuit,
-	"esc": actQuit, // ホームの Esc は q と同じく終了の確認を出す（決定事項 51）
+	"esc": actQuit,                   // ホームの Esc は q と同じく終了の確認を出す（決定事項 51）
+	"+":   actPriUp, "-": actPriDown, // ホームではタグの行を上へ／下へ動かす（決定事項 63）
 }
 
 var helpKeys = map[string]action{
