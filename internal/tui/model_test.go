@@ -415,6 +415,28 @@ func TestRealCursorAtInput(t *testing.T) {
 	noCursor()
 }
 
+// 一覧の左端に ID を出す。桁は一覧の中で一番大きい ID にそろえ、右そろえにする（決定事項 61）。
+func TestListShowsID(t *testing.T) {
+	var ps []app.AddParams
+	for i := 1; i <= 12; i++ {
+		ps = append(ps, app.AddParams{Title: fmt.Sprintf("項目%d", i)})
+	}
+	e := newEnv(t, ps...)
+	lines := strings.Split(ansi.Strip(e.view()), "\n")
+	// 0: パンくずリスト、1: 新規作成の行、2〜: 新しい順に 12, 11, ...
+	if !strings.HasPrefix(lines[2], " 12 ") || !strings.Contains(lines[2], "項目12") {
+		t.Errorf("12 の行: %q", lines[2])
+	}
+	if !strings.HasPrefix(lines[5], "  9 ") || !strings.Contains(lines[5], "項目9") {
+		t.Errorf("9 の行は右そろえ: %q", lines[5])
+	}
+	// タイトルの列がそろい、新規作成の行もタイトルの列から始まる
+	title := func(line, s string) int { return displayWidth(line[:strings.Index(line, s)]) }
+	if a, b, c := title(lines[2], "項目12"), title(lines[5], "項目9"), title(lines[1], "＋ 新規作成"); a != b || a != c {
+		t.Errorf("タイトルの列がそろわない: %d %d %d", a, b, c)
+	}
+}
+
 func TestMoveCursor(t *testing.T) {
 	e := newEnv(t, titles("a", "b", "c")...) // 同じ優先度・期限なので新しい順に 3, 2, 1
 	if e.cursorID() != 3 {

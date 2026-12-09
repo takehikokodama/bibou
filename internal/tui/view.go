@@ -257,7 +257,7 @@ func (m *Model) viewList() string {
 	cols := m.columns(m.items[first:max(first, end-top)])
 	for d := m.offset; d < end; d++ {
 		if d < top {
-			lines = append(lines, m.newRow(cur == d))
+			lines = append(lines, m.newRow(cur == d, cols))
 			continue
 		}
 		lines = append(lines, m.row(m.items[d-top], d == cur, today, cols))
@@ -266,8 +266,8 @@ func (m *Model) viewList() string {
 }
 
 // newRow は一覧の先頭の「＋ 新規作成」の行。タイトルの列にそろえる。
-func (m *Model) newRow(cursor bool) string {
-	s := truncate(strings.Repeat(" ", rowFixed)+"＋ 新規作成", m.width)
+func (m *Model) newRow(cursor bool, c columnWidths) string {
+	s := truncate(strings.Repeat(" ", c.titleStart())+"＋ 新規作成", m.width)
 	if cursor {
 		return styleCursor.Render(pad(s, m.width))
 	}
@@ -276,11 +276,14 @@ func (m *Model) newRow(cursor bool) string {
 
 // columnWidths は一覧の列の幅。表示している行の中で揃える。
 type columnWidths struct {
-	title, tags, due, created int
+	id, title, tags, due, created int
 }
 
-// rowFixed は、選択の印・スター・優先度とその前後の空白の幅（" ● ★ 1 "）。
+// rowFixed は、選択の印・スター・優先度とその前後の空白の幅（" ● ★ 1 "）。左端の ID の列（c.id+1）は含めない。
 const rowFixed = 7
+
+// titleStart は、行の左端からタイトルの列までの幅。
+func (c columnWidths) titleStart() int { return c.id + 1 + rowFixed }
 
 // createdFormat は一覧の作成日時の形。createdWidth はその幅。
 const (
@@ -295,6 +298,10 @@ const minTitleWithCreated = 20
 // 作成日時を入れるとタイトルが狭くなりすぎるときは、作成日時を出さない。
 func (m *Model) columns(items []*model.Item) columnWidths {
 	var c columnWidths
+	// ID の桁は、スクロールしても変わらないよう、一覧のすべての項目で一番大きい ID にそろえる（決定事項 61）
+	for _, it := range m.items {
+		c.id = max(c.id, len(strconv.FormatInt(it.ID, 10)))
+	}
 	tagsW := 0
 	for _, it := range items {
 		if it.Due != "" {
@@ -303,7 +310,7 @@ func (m *Model) columns(items []*model.Item) columnWidths {
 		tagsW = max(tagsW, displayWidth(strings.Join(it.Tags, ",")))
 	}
 	fit := func(created int) {
-		rest := m.width - rowFixed
+		rest := m.width - c.titleStart()
 		if c.due > 0 {
 			rest -= c.due + 1
 		}
@@ -328,7 +335,7 @@ func pad(s string, w int) string {
 	return s + strings.Repeat(" ", max(0, w-displayWidth(s)))
 }
 
-// row は一覧の1行。左から 選択の印・スター・優先度・タイトル・タグ・期限・作成日時。
+// row は一覧の1行。左から ID・選択の印・スター・優先度・タイトル・タグ・期限・作成日時。
 func (m *Model) row(it *model.Item, cursor bool, today string, c columnWidths) string {
 	sel := " "
 	if m.selected[it.ID] {
@@ -346,7 +353,12 @@ func (m *Model) row(it *model.Item, cursor bool, today string, c columnWidths) s
 		pri = strconv.Itoa(it.Priority)
 	}
 
-	line := " " + sel + " " + star + " " + pri + " " + pad(truncate(it.Title, c.title), c.title)
+	id := strconv.FormatInt(it.ID, 10)
+	id = strings.Repeat(" ", max(0, c.id-len(id))) + id // 右そろえ
+	if !cursor {
+		id = styleFaint.Render(id)
+	}
+	line := " " + id + " " + sel + " " + star + " " + pri + " " + pad(truncate(it.Title, c.title), c.title)
 	if c.tags > 0 {
 		tagsPlain := strings.Join(it.Tags, ",")
 		tags := truncate(tagsPlain, c.tags)

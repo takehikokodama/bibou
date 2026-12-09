@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Lists in the TUI show the ID of each item in the first column.
+
 ### Fixed
 
 - In TUI input fields, the text being converted by a Japanese input method (IME) now appears where you type, not at the bottom right of the screen. The fields use the terminal's real cursor.
